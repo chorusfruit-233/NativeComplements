@@ -3,6 +3,7 @@ package dev.local.sunwindowdemo;
 import android.content.res.Configuration;
 import android.os.IBinder;
 import android.graphics.Rect;
+import dev.local.sunwindowdemo.WindowPolicy.ClientViewport;
 import io.github.libxposed.api.*;
 import java.lang.reflect.*;
 import java.util.*;
@@ -16,7 +17,7 @@ final class ServerViewport {
     private final FrameworkAccess a;
     private final Class<?> merged;
     private final Constructor<?> mergedCopy;
-    private ServerViewport(FrameworkAccess access)throws Exception{
+    ServerViewport(FrameworkAccess access)throws Exception{
         a=access;merged=Class.forName("android.util.MergedConfiguration");
         mergedCopy=merged.getDeclaredConstructor(merged);mergedCopy.setAccessible(true);
         a.method(merged,"getOverrideConfiguration");a.method(merged,"setOverrideConfiguration",Configuration.class);
@@ -30,12 +31,12 @@ final class ServerViewport {
         a.method(state,"setDisplayFrame",Rect.class);a.method(state,"setDisplayCutout",android.view.DisplayCutout.class);
         a.field(android.view.DisplayCutout.class,"NO_CUTOUT");a.method(source,"setVisible",boolean.class);
     }
-    private Configuration configuration(Configuration original,int mode)throws Exception{
+    Configuration configuration(Configuration original,ClientViewport viewport)throws Exception{
+        // Preserve both mode and physical display metrics, including partial overrides.
+        // ActivityThread dispatches multi-window changes before onConfigurationChanged.
+        if(viewport==ClientViewport.NATIVE)return original;
         Configuration copy=new Configuration(original);
-        // SunOS popup is floating without multi-window restrictions. Stock Android
-        // has no popup mode: map only the client identity, never native task state.
-        // WeChat compatibility trial: retain the original demo's floating client
-        // identity instead of the fullscreen facade. Other apps keep mode 1.
+        int mode=viewport==ClientViewport.LOCAL_FREEFORM?5:1;
         Object window=a.field(copy,"windowConfiguration");
         a.call(window,"setWindowingMode",new Class<?>[]{int.class},mode);
         Rect bounds=(Rect)a.call(window,"getBounds");
@@ -51,16 +52,17 @@ final class ServerViewport {
         }
         return copy;
     }
-    private Configuration processConfiguration(Configuration original,int mode)throws Exception{
+    Configuration processConfiguration(Configuration original,ClientViewport viewport)throws Exception{
         // A real display-wide configuration must never be rewritten. WPC's task-derived
         // override carries freeform mode; the caller separately verifies its source task.
-        return a.integer(a.field(original,"windowConfiguration"),"getWindowingMode")==5
-            ?configuration(original,mode):original;
+        return viewport!=ClientViewport.NATIVE&&a.integer(a.field(original,"windowConfiguration"),"getWindowingMode")==5
+            ?configuration(original,viewport):original;
     }
-    private Object merged(Object original,int mode)throws Exception{
+    Object merged(Object original,ClientViewport viewport)throws Exception{
+        if(viewport==ClientViewport.NATIVE)return original;
         Object copy=mergedCopy.newInstance(original);
-        a.call(copy,"setGlobalConfiguration",new Class<?>[]{Configuration.class},processConfiguration((Configuration)a.call(copy,"getGlobalConfiguration"),mode));
-        a.call(copy,"setOverrideConfiguration",new Class<?>[]{Configuration.class},configuration((Configuration)a.call(copy,"getOverrideConfiguration"),mode));
+        a.call(copy,"setGlobalConfiguration",new Class<?>[]{Configuration.class},processConfiguration((Configuration)a.call(copy,"getGlobalConfiguration"),viewport));
+        a.call(copy,"setOverrideConfiguration",new Class<?>[]{Configuration.class},configuration((Configuration)a.call(copy,"getOverrideConfiguration"),viewport));
         return copy;
     }
     @FunctionalInterface interface InsetsMapper { Object map(Object source)throws Exception; }
@@ -84,23 +86,25 @@ final class ServerViewport {
                 final int overrideIndex=lastConfiguration;
                 constructor.setAccessible(true);
                 handles.add(module.hook(constructor).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain->{
-                    Object owner=window?engine.clientOwner(chain.getArg(0)):null;
-                    boolean owned=window?owner!=null:engine.ownsActivityToken((IBinder)chain.getArg(0));
+                    WindowEngine.ClientWindow owner=window?engine.clientOwner(chain.getArg(0)):null;
+                    ClientViewport viewport=window?(owner==null?null:owner.viewport()):engine.activityViewport((IBinder)chain.getArg(0));
+                    boolean owned=viewport!=null;
                     boolean entry=name.equals("LaunchActivityItem")||name.equals("ActivityRelaunchItem");
-                    if(!owned&&!entry)return chain.proceed();
-                    int mode=!owned?1:window?engine.clientMode(owner):engine.clientMode(chain.getArg(0),true);
+                    boolean trace=(entry||!window&&viewport==ClientViewport.NATIVE)&&engine.trace.active();
+                    // A native Activity needs only diagnostics. Its resize still needs local Insets.
+                    if(!trace&&(!owned||!window&&viewport==ClientViewport.NATIVE))return chain.proceed();
                     Object[] args=new Object[types.length];
                     for(int i=0;i<args.length;i++){
                         args[i]=chain.getArg(i);
                         // Launch carries both process and activity config. Mapping only the
                         // activity left Application resources with the native freeform value.
                         if(owned&&types[i]==Configuration.class&&args[i]!=null)args[i]=i==overrideIndex
-                            ?policy.configuration((Configuration)args[i],mode):policy.processConfiguration((Configuration)args[i],mode);
-                        else if(owned&&types[i]==policy.merged&&args[i]!=null)args[i]=policy.merged(args[i],mode);
-                        else if(owned&&types[i].getName().equals("android.view.InsetsState")&&args[i]!=null)
-                            args[i]=window?engine.ownerInsets(owner,args[i]):engine.clientInsets(chain.getArg(0),args[i]);
-                        if(entry&&(types[i]==Configuration.class||types[i]==policy.merged))
-                            engine.trace.transaction((IBinder)chain.getArg(0),name,i,chain.getArg(i),args[i],owned);
+                            ?policy.configuration((Configuration)args[i],viewport):policy.processConfiguration((Configuration)args[i],viewport);
+                        else if(owned&&types[i]==policy.merged&&args[i]!=null)args[i]=policy.merged(args[i],viewport);
+                        else if(owner!=null&&types[i].getName().equals("android.view.InsetsState")&&args[i]!=null)
+                            args[i]=engine.ownerInsets(owner.session(),args[i]);
+                        if(trace&&(types[i]==Configuration.class||types[i]==policy.merged))
+                            engine.trace.transaction((IBinder)chain.getArg(0),name,i,chain.getArg(i),args[i],viewport);
                     }
                     return chain.proceed(args);
                 }));installed++;
@@ -117,7 +121,7 @@ final class ServerViewport {
             Object outgoing=chain.getArg(1),source=configActivity.get(chain.getThisObject());
             if(!engine.idle()&&item.isInstance(outgoing)&&source!=null&&engine.owns(a.call(source,"getTask"))){
                 Configuration original=(Configuration)itemConfig.get(outgoing);
-                Configuration mapped=policy.processConfiguration(original,engine.activityClientMode(source));
+                Configuration mapped=policy.processConfiguration(original,engine.recordViewport(source));
                 if(mapped!=original)return chain.proceed(new Object[]{chain.getArg(0),newItem.newInstance(mapped,itemDevice.getInt(outgoing))});
             }
             return chain.proceed();
@@ -135,16 +139,17 @@ final class ServerViewport {
                 Object value=chain.proceed();
                 if(value instanceof Integer&&(Integer)value<0)return value;
                 Object resultObject=resultIndex<0?null:chain.getArg(resultIndex);
-                Object owner=resultIndex>=0&&resultObject==null?null:engine.clientOwner(chain.getArg(clientIndex));
+                WindowEngine.ClientWindow owner=resultIndex>=0&&resultObject==null?null:engine.clientOwner(chain.getArg(clientIndex));
                 if(owner!=null){
                     // addWindow fills Insets before the client's first layout, but not mergedConfiguration.
                     // Never map its empty configuration into a fabricated fullscreen report.
                     if(!initial){
                         Object outgoing=resultConfig.get(resultObject);
-                        a.call(outgoing,"setTo",new Class<?>[]{policy.merged},policy.merged(outgoing,engine.clientMode(owner)));
+                        Object mapped=policy.merged(outgoing,owner.viewport());
+                        if(mapped!=outgoing)a.call(outgoing,"setTo",new Class<?>[]{policy.merged},mapped);
                     }
                     Object outgoing=output.insets()<0?resultInsets.get(resultObject):chain.getArg(output.insets());
-                    mapInsets(a,outgoing,insets->engine.ownerInsets(owner,insets));
+                    mapInsets(a,outgoing,insets->engine.ownerInsets(owner.session(),insets));
                 }
                 return value;
             }));if(initial)added++;else installed++;
@@ -156,9 +161,9 @@ final class ServerViewport {
         Class<?> controls=Class.forName("android.view.InsetsSourceControl$Array");
         Method notify=a.method(proxy,"insetsControlChanged",state,controls);
         handles.add(module.hook(notify).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain->{
-            Object owner=engine.clientOwner(chain.getThisObject());
+            WindowEngine.ClientWindow owner=engine.clientOwner(chain.getThisObject());
             if(owner==null)return chain.proceed();
-            return chain.proceed(new Object[]{engine.ownerInsets(owner,chain.getArg(0)),chain.getArg(1)});
+            return chain.proceed(new Object[]{engine.ownerInsets(owner.session(),chain.getArg(0)),chain.getArg(1)});
         }));
         module.log(4,"SunWindowDemo5","VIEWPORT_READY system-side launch/process/activity/add/resize/relayout logical-display");
     }

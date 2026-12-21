@@ -41,6 +41,7 @@ REQUIRED = {
         "mDisplayBackGestureHandlers", "inputMonitorCompat", "mDisplayId", "mInputMonitor",
         "onInputEvent", "invoke", "val$listener", "INSTANCE"},
     (PREFIX + "NativeBackTransitions;", "<init>"): {"mTransitions", "mBackTransitionHandler", "runOnIdle"},
+    (PREFIX + "WindowPolicy;", "viewport"): {"com.tencent.tim", "com.tencent.mm"},
     (PREFIX + "NotificationClickTargets;", "<init>"): {
         "run", "startPendingIntent", "f$0", "f$2", "f$3", "f$4", "f$5", "mDisplayId"},
     (PREFIX + "features/shade/ComposeShadeLayout;", "install"): {"kotlin.coroutines.Continuation"},
@@ -62,7 +63,8 @@ RUNTIME_METHODS = {
     "ViewportTargets": {"describe"},
     "core/LauncherHosts": {"isLauncher", "packageForProcess", "ownsUid", "broadcast"},
     "features/callblocking/CallFilteringCopy": {"copy", "response"},
-    "WindowEngine": {"blockBackgroundTouch", "trackTouchGuard", "clientOwner", "ownerInsets", "idle", "mayAllowResize", "visibleFullscreen", "endClosedApplications"},
+    "WindowEngine": {"blockBackgroundTouch", "trackTouchGuard", "clientOwner", "activityViewport", "recordViewport", "ownerInsets", "idle", "mayAllowResize", "visibleFullscreen", "endClosedApplications"},
+    "ServerViewport": {"configuration", "processConfiguration", "merged", "mapInsets"},
     "WindowPolicy": {"backgroundTouchGuard", "startsTouchGuard", "coveredFullscreen"},
     "BackBridge": {"connect", "cancelNativeUp", "abort"},
     "NativeBackInput": {"resolve", "display", "pilfer"},

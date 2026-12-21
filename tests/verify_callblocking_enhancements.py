@@ -9,7 +9,8 @@ root = Path(__file__).resolve().parents[1]
 java_home = Path(os.environ.get("JAVA_HOME", r"C:\Program Files\Android\Android Studio\jbr"))
 javac = shutil.which("javac") or str(java_home / "bin" / "javac.exe")
 java = shutil.which("java") or str(java_home / "bin" / "java.exe")
-source = root / "app/src/main/java/dev/local/sunwindowdemo/features/callblocking"
+java_sources = root / "app/src/main/java"
+source = java_sources / "dev/local/sunwindowdemo/features/callblocking"
 with tempfile.TemporaryDirectory(prefix="callblocking-check-") as output:
     subprocess.run([javac, "-encoding", "UTF-8", "-d", output,
                     str(source / "CallBlockingRules.java"),
@@ -22,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="callblocking-check-") as output:
         stub.write_text('package dev.local.sunwindowdemo; public final class BuildConfig { public static final String VERSION_NAME="check",APPLICATION_ID="dev.nativecomplements.module"; public static final int VERSION_CODE=0; }', encoding="utf-8")
         classpath = os.pathsep.join([str(android), str(root / "app/libs/libxposed-api-101.0.1.jar")])
         subprocess.run([javac, "-encoding", "UTF-8", "-cp", classpath, "-d", output,
-                        str(stub), *map(str, source.glob("*.java")),
+                        "-sourcepath", str(java_sources), str(stub), *map(str, source.glob("*.java")),
                         *map(str, (source.parent / "diagnostics").glob("*.java"))], check=True)
         print("Call blocking Android Java compilation: PASS")
 

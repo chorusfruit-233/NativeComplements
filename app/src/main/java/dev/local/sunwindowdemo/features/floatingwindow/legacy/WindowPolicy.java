@@ -65,7 +65,15 @@ final class WindowPolicy {
     static boolean currentLandscape(int orientation,int request,boolean fallback){
         return orientation==2 || orientation!=1&&landscape(request,fallback);
     }
-    static int clientMode(String pkg){return "com.tencent.mm".equals(pkg)?5:1;}
+    enum ClientViewport {
+        LOCAL_FULLSCREEN, LOCAL_FREEFORM, NATIVE
+    }
+    static ClientViewport viewport(String pkg){
+        // TIM handles multi-window callbacks and tracks display metrics separately from task size.
+        if("com.tencent.tim".equals(pkg))return ClientViewport.NATIVE;
+        if("com.tencent.mm".equals(pkg))return ClientViewport.LOCAL_FREEFORM;
+        return ClientViewport.LOCAL_FULLSCREEN;
+    }
     static boolean landscape(int requested,boolean previous){
         return switch(requested){case 0,6,8,11 -> true;case 1,7,9,12 -> false;default -> previous;};
     }

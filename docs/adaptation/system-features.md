@@ -1,8 +1,30 @@
 # 系统功能接入与适配边界（非小窗主体）
 
-## 当前实施状态：0.10.0 / code141
+## 0.10.0 / code142 · 一加 6T（fajita）
 
-code141 根据 fajita 真机反馈补齐长侧滑的 Shell 转场交接和服务端接管。修复包的实际手势效果待复测。[交接修复](<floating-window.md>)
+2026-12-21 UTC 查询[官方构建列表](https://download.lineageos.org/devices/fajita/builds)，最新构建为 [LineageOS 22.2 / 20261215](https://mirrorbits.lineageos.org/full/fajita/20261215/lineage-22.2-20261215-nightly-fajita-signed.zip)，Android 15 / API 35，安全补丁 2026-12-01，增量版本 `d9093b8a13`。下载的完整 OTA 与[官方 API](https://download.lineageos.org/api/v2/devices/fajita/builds) 公布的 SHA-256 一致，值为 `19f36a223ad8f68e83b8976951a8a339b98dc6799340c15f11d152962232a68e`。
+
+[本次目标清单](<../../tests/target/lineage-fajita-20261215.json>) 记录系统属性和六个文件的摘要。相较于 20261110，framework.jar、services.jar、SystemUI 和 TrebuchetQuickStep 有变化，Telecom 和 framework-res.apk 摘要相同。校验器按 framework.jar 选择整组证据，逐一校验其余五个组件，拒绝混用。
+
+| 检查 | 结果 |
+| --- | --- |
+| [系统 DEX 与清单](<../../tests/verify_lineage_fajita_target.py>) | 450 个精确成员。原 36 个方法的符号调用与字段访问顺序相同，其中 13 个指令摘要有变化，按此版本单独校验。新增 12 个方法的指令检查，覆盖配置下发、多窗口回调、显示尺寸及桌面返回动画。 |
+| [SystemUI](<../../tests/verify_systemui15_target.py>) | 草稿 `_15.apk` 和 20261215 各通过 126 个成员及关键调用顺序检查。初次添加导航栏时经 ViewCaptureAwareWindowManager 原样转发到 WindowManager，重布局时直接调用 WindowManager。 |
+| [TIM 4.1.0（4050）](<../../tests/verify_tim_viewport.py>) | 以[官网下载页](https://tim.qq.com/download.html)提供的 Android APK 核对首页和聊天页的配置声明、多窗口回调和状态读取。详见 [TIM 配置与现象](<floating-window.md>)。 |
+| 主机和单元测试 | Demo8.2 基线与主机检查、current/QPR2 test4 接口清单通过。完整版 417 项，独立小窗版 412 项，均零失败、零跳过。旧版 API 37 的 `verify_target.py` 缺少原始 `verification/split-shade-device/SystemUI.apk`，其中需要原件的图标检查未执行完，其他归档成员断言已单独通过。 |
+
+复核时，`ROOT` 指向解出的 `system/` 的父目录，保留 `system/build.prop` 与清单中各文件的相对路径。第二条命令仅在有对应版本的 TIM 参考安装包时使用。APK、ROM、设备日志和签名私钥均不入库。
+
+```sh
+python tests/verify_lineage_fajita_target.py --root "$ROOT" --rom "$OTA"
+python tests/verify_tim_viewport.py --apk "$TIM_APK"
+python tests/verify_systemui15_target.py --apk "$DRAFT_SYSTEMUI"
+python tests/package_release.py --debug-signing
+```
+
+本次工作区没有 141 的本地调试私钥。142 双包使用新的独立 Android Debug 证书，SHA-256 为 `5fcd5608b6ce918d4ccc79136a7634627f5cce330693fee2a1f0a7fd95005824`。请保留此工作区的 `.local/debug.keystore` 用于后续同签名升级。原发行密钥和默认发行校验未改动。142 无法覆盖同包名的 140 或 141。长侧滑修复已有 141 的用户反馈，TIM 进程存活和 142 的设备表现仍待[实机复测](<../../DEVICE_ACCEPTANCE.md>)。
+
+## 先前实施记录
 
 2026-11-17 用户提供完整 fajita ROM 后，适配范围已扩展到该构建的 framework/services、Trebuchet 和 Telecom；下方 11-15 的“只有 SystemUI”结论保留为历史检查点。指定 ROM 的接口证据不替代设备回归，也不表示全部 LOS 构建或小窗解耦已完成。
 

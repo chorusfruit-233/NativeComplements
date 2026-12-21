@@ -2261,44 +2261,41 @@ final class WindowEngine {
             visibleResumeReady=false;log.accept("MINI_RESUME_UNAVAILABLE "+FrameworkAccess.reason(e));
         }
     }
-    boolean ownsActivityToken(IBinder token)throws Exception{
+    /** Resolve ownership and the recipient in the same WM snapshot. Null means leave the client alone. */
+    WindowPolicy.ClientViewport activityViewport(IBinder token)throws Exception{
         // A provisional share launch owns its request before any session exists.
-        if(lock==null||sessions.isEmpty()&&shareLaunch.get()==null)return false;
+        if(lock==null||token==null||sessions.isEmpty()&&shareLaunch.get()==null)return null;
         synchronized(lock){Object record=a.method(a.activity,"forTokenLocked",IBinder.class).invoke(null,token);
+            if(record==null)return null;
             ShareLaunch provisional=shareLaunch.get();
-            return record!=null&&(owns(a.call(record,"getTask"))||provisional!=null&&!provisional.nativeFullscreen&&provisional.request==record);}
-    }
-    int clientMode(Object client,boolean activityToken)throws Exception{
-        synchronized(lock){
-            if(activityToken){
-                Object record=a.method(a.activity,"forTokenLocked",IBinder.class).invoke(null,(IBinder)client);
-                return record==null?1:WindowPolicy.clientMode((String)a.field(record,"packageName"));
-            }
-            if(client instanceof IInterface)return clientMode(clientOwner(client));
-            return 1;
+            boolean pending=provisional!=null&&!provisional.nativeFullscreen&&provisional.request==record;
+            return pending||owns(a.call(record,"getTask"))?recordViewport(record):null;
         }
     }
-    int activityClientMode(Object record)throws Exception{return WindowPolicy.clientMode((String)a.field(record,"packageName"));}
+    WindowPolicy.ClientViewport recordViewport(Object record)throws Exception{
+        return WindowPolicy.viewport((String)a.field(record,"packageName"));
+    }
+    record ClientWindow(Session session,WindowPolicy.ClientViewport viewport) {}
     /** The live session whose task holds this client window, from one traversal that stops matching
      * once found; null when no session owns it. Hooks that map one outgoing object call this once. */
-    Object clientOwner(Object client)throws Exception{
+    ClientWindow clientOwner(Object client)throws Exception{
         if(sessions.isEmpty()||lock==null||!(client instanceof IInterface))return null;
-        IBinder token=((IInterface)client).asBinder();Session[] found={null};
+        IBinder token=((IInterface)client).asBinder();ClientWindow[] found={null};
+        if(token==null)return null;
         synchronized(lock){for(Session s:sessions){
             if(s.restoring||found[0]!=null)continue;
             a.call(s.task,"forAllWindows",new Class<?>[]{Consumer.class,boolean.class},(Consumer<Object>)window->{
                 if(found[0]!=null)return;
-                try{if(((IInterface)a.field(window,"mClient")).asBinder().equals(token))found[0]=s;}
+                try{
+                    if(!(a.field(window,"mClient") instanceof IInterface recipient)||!token.equals(recipient.asBinder()))return;
+                    // A linked Activity can be from a different package than the task root.
+                    Object record=a.field(window,"mActivityRecord");
+                    found[0]=new ClientWindow(s,record==null?WindowPolicy.viewport(s.pkg):recordViewport(record));
+                }
                 catch(Exception e){throw new IllegalStateException(e);}
             },false);
         }}
         return found[0];
-    }
-    int clientMode(Object owner){return WindowPolicy.clientMode(owner instanceof Session s?s.pkg:null);}
-    boolean ownsClientWindow(Object client)throws Exception{return clientOwner(client)!=null;}
-    Object clientInsets(Object client,Object original)throws Exception{
-        if(original==null||!(client instanceof IInterface))return original;
-        return ownerInsets(clientOwner(client),original);
     }
     /** Map outgoing InsetsState for an already resolved owner (see clientOwner). */
     Object ownerInsets(Object owner,Object original)throws Exception{

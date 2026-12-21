@@ -35,10 +35,10 @@ public final class WindowPolicyChecks {
         require(!WindowPolicy.currentLandscape(1,0,true));
         require(WindowPolicy.currentLandscape(0,0,false));
         require(!WindowPolicy.currentLandscape(0,1,true));
-        require(WindowPolicy.clientMode("com.tencent.mm")==5);
-        require(WindowPolicy.clientMode("tv.danmaku.bili")==1);
-        require(WindowPolicy.clientMode("com.example.media")==1);
-        require(WindowPolicy.clientMode(null)==1);
+        require(WindowPolicy.viewport("com.tencent.tim")==WindowPolicy.ClientViewport.NATIVE);
+        require(WindowPolicy.viewport("com.tencent.mm")==WindowPolicy.ClientViewport.LOCAL_FREEFORM);
+        for(String pkg:new String[]{"com.tencent.mobileqq","com.tencent.tim.test","tv.danmaku.bili","com.example.media",null})
+            require(WindowPolicy.viewport(pkg)==WindowPolicy.ClientViewport.LOCAL_FULLSCREEN);
         require(WindowPolicy.steadyMiniTransition(true,false,6,true,true,false,false));
         for(int blocker=0;blocker<7;blocker++)require(!WindowPolicy.steadyMiniTransition(
             blocker!=0,blocker==1,blocker==2?1:6,blocker!=3,blocker!=4,blocker==5,blocker==6));

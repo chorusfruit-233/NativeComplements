@@ -4,7 +4,7 @@
 
 使用原生 Android 设置风格，支持系统动态颜色和深色模式。不依赖无障碍服务，不接管默认拨号或桌面，也不需要给普通应用逐个添加作用域。
 
-> 当前源码版本：**0.10.0**（versionCode 141），提供同源完整版与独立小窗版。这一版修正 OnePlus 6T 的 LineageOS 22.2 / 20261110 上长侧滑转小窗的交接问题，修复包待真机复测。小窗解耦仍在实施。[适配证据与范围](<docs/adaptation/system-features.md>)
+> **0.10.0（142）** 提供同源完整版与独立小窗版。已核对 OnePlus 6T（fajita）的 LineageOS 22.2 / 20261215。用户已确认 141 能长侧滑将前台应用转为小窗。142 针对 TIM 进入小窗后进程退出调整了窗口配置，待真机复测。[适配证据与范围](<docs/adaptation/system-features.md>)
 
 ## 下载与交流
 
@@ -20,7 +20,9 @@
 2. 按模块声明启用可用宿主：**系统框架、系统界面、受支持桌面**；完整版另含 **Telecom**。
 3. 自行重启手机后，进入模块按需开启功能。
 
-完整版声明 `system`、`com.android.systemui`、`com.google.android.apps.nexuslauncher`、`com.android.launcher3`、`com.android.server.telecom`；小窗版不含 Telecom。这份 LineageOS 的 Trebuchet 实际包名是 `com.android.launcher3`。其他桌面不代表已适配，小窗仍要求系统原生 Freeform 能力，模块不自动改设置。升级请使用相同签名的 APK；本轮 debug 签名与上次 debug 包相同，与原发行证书不同，不能直接覆盖原签名安装。
+完整版声明 `system`、`com.android.systemui`、`com.google.android.apps.nexuslauncher`、`com.android.launcher3`、`com.android.server.telecom`；小窗版不含 Telecom。这份 LineageOS 的 Trebuchet 实际包名是 `com.android.launcher3`。其他桌面不代表已适配，小窗仍要求系统原生 Freeform 能力，模块不自动改设置。
+
+**安装提示**　142 的调试证书与 140、141 和原发行版不同，无法直接覆盖同包名的旧版。若已装 141 完整版，可以保留它，另装 142 独立小窗版测试。请先将现有小窗还原为全屏，在 LSPosed 中只启用一个版本并重启。两个版本的配置相互独立，新安装需开启小窗和长侧滑。卸载会清除该版本本地设置。
 
 ## 功能全览
 
@@ -100,6 +102,11 @@
 “关于 → 诊断日志”支持主动开始记录、复现、停止并导出有限的模块事件，不是完整系统日志，也不会自动上传。反馈时请说明机型、ROM／Android 版本、模块版本和复现步骤，公开日志前注意检查个人信息。
 
 ## 最近更新
+
+**0.10.0 / code142**
+
+- 核对 LineageOS 22.2 的 20261215 系统镜像、SystemUI、Trebuchet 和 Telecom，保留 20261110 与草稿 SystemUI 的检查。
+- 让 TIM 收到系统原生多窗口状态和显示尺寸。跨应用跳转时按窗口实际所属的页面处理，保留小窗触摸和键盘避让。[TIM 设备复测](<DEVICE_ACCEPTANCE.md>)
 
 **0.10.0 / code141**
 

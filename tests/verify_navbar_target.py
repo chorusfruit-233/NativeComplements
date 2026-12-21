@@ -11,6 +11,9 @@ PROVIDER = "Landroid/view/InsetsFrameProvider;"
 TRANSITIONS = "Lcom/android/systemui/shared/statusbar/phone/BarTransitions;"
 NAV_TRANSITIONS = "Lcom/android/systemui/navigationbar/views/NavigationBarTransitions;"
 BACKGROUND = "Lcom/android/systemui/shared/statusbar/phone/BarTransitions$BarBackgroundDrawable;"
+VIEW_CAPTURE = "Lcom/android/app/viewcapture/ViewCaptureAwareWindowManager;"
+VIEW_PARAMS = "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V"
+WINDOW_MANAGER = "Landroid/view/WindowManager;"
 METHODS = {
     NAV: [("getBarLayoutParamsForRotation", "(I)" + PARAMS), ("repositionNavigationBar", "(I)V"), ("onInit", "()V")],
     "Landroid/app/Instrumentation;": [("callApplicationOnCreate", "(Landroid/app/Application;)V")],
@@ -54,8 +57,10 @@ def dex_views(raw):
         assert header < len(raw) and raw[header:header + 4] == b"dex\n", ("invalid DEX header", header)
 
 
-def check(label, artifacts):
+def check(label, artifacts, *, captured_add=False):
     dex.TARGETS = set(METHODS) | set(FIELDS)
+    if captured_add:
+        dex.TARGETS.add(VIEW_CAPTURE)
     classes, definitions = {}, {}
     for relative, expected_hash in artifacts:
         path = ROOT / relative
@@ -79,14 +84,28 @@ def check(label, artifacts):
         assert owner in classes, (label, owner)
         for name, field_type in fields:
             assert any(f["name"] == name and f["type"] == field_type for f in classes[owner]["fields"]), (label, owner, name, field_type)
+    check_navigation(label, classes, definitions, captured_add=captured_add)
+    print(f"PASS: {label}: archive hashes, exact navigation/Insets/background members, native refresh and background draw/animation calls")
+
+
+def check_navigation(label, classes, definitions, *, captured_add):
     # These are the two direct getter callers deoptimized by NavbarHost, including initial addView.
     for caller, descriptor, update in [("onInit", "()V", "addView"), ("repositionNavigationBar", "(I)V", "updateViewLayout")]:
         instructions = definitions[NAV].instructions(NAV, caller, descriptor)
         calls = [ins["method"] for ins in instructions if "method" in ins]
         assert sum(m["owner"] == NAV and m["name"] == "getBarLayoutParamsForRotation"
                    and m["descriptor"] == "(I)" + PARAMS for m in calls) == 2, (label, caller)
-        assert any(m["owner"] == "Landroid/view/WindowManager;" and m["name"] == update
-                   and m["descriptor"] == "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V" for m in calls), (label, caller)
+        target = VIEW_CAPTURE if captured_add and update == "addView" else WINDOW_MANAGER
+        assert any(m["owner"] == target and m["name"] == update
+                   and m["descriptor"] == VIEW_PARAMS for m in calls), (label, caller)
+    if captured_add:
+        # API 35 adds through a wrapper. Verify it actually forwards the same two arguments.
+        forward = definitions[VIEW_CAPTURE].instructions(VIEW_CAPTURE, "addView", VIEW_PARAMS)
+        assert [i["opcode"] for i in forward] == ["54", "72", "0e"], label
+        assert forward[0]["field"] == {"owner": VIEW_CAPTURE, "name": "windowManager", "type": WINDOW_MANAGER}
+        assert forward[1]["method"] == {"owner": WINDOW_MANAGER, "name": "addView", "descriptor": VIEW_PARAMS}
+        # iget-object v0, v0 then invoke-interface {v0, v1, v2}. Only the receiver changes.
+        assert forward[0]["units"][0] == 0x0054 and forward[1]["units"][::2] == [0x3072, 0x0210], label
     assert classes[NAV_TRANSITIONS]["superclass"] == TRANSITIONS, label
     background = definitions[BACKGROUND].instructions(BACKGROUND, "draw", "(Landroid/graphics/Canvas;)V")
     read_fields = {ins["field"]["name"] for ins in background if "field" in ins and ins["opcode"] in ("52", "54", "55")}
@@ -99,7 +118,6 @@ def check(label, artifacts):
         ("Landroid/graphics/drawable/Drawable;", "draw", "(Landroid/graphics/Canvas;)V"),
         ("Landroid/graphics/drawable/Drawable;", "invalidateSelf", "()V"),
     } <= draw_calls, label
-    print(f"PASS: {label}: archive hashes, exact navigation/Insets/background members, native refresh and background draw/animation calls")
 
 
 def check_taskbar():

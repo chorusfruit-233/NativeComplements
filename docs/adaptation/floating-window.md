@@ -1,10 +1,21 @@
 # 小窗：Hook、系统适配边界与决策／执行现状
 
-## 当前实施状态：0.10.0 / code141
+## 0.10.0 / code142 · TIM 窗口配置
+
+一加 6T 上，用户已确认 141 可以把当前应用转为小窗。TIM 的一次复现依次到达 `BACK_ADMITTED`、`BACK_HANDOFF`、`ACTIVE` 和 `PRESENTED`，约 418 ms 后主进程以前台状态退出。另一次退出记录为 `SIGNALED / 9`，密度日志也记录过 450 → 450。现有记录无法确定发出 SIGKILL 的进程。
+
+Android 15 的 `ActivityThread` 在配置变化前用新旧窗口模式决定是否派发多窗口回调。141 把 TIM 的 Freeform 配置映射成全屏，还把最大显示范围改成了任务范围。TIM 4.1.0（4050）的首页和聊天页依赖该状态并将回调传给 Fragment。[公开安装包检查](<../../tests/verify_tim_viewport.py>) 和 [ROM 检查](<../../tests/verify_lineage_fajita_target.py>) 可分别复核这两条路径。
+
+- [WindowPolicy](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowPolicy.java>) 仅对 `com.tencent.tim` 保留原生配置。微信继续接收局部 Freeform，其他应用沿用局部全屏映射。
+- [WindowEngine](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowEngine.java>) 在窗口锁内按 Activity 令牌或 IWindow 的实际宿主识别接收方。无 Activity 的附属窗口沿用所属会话包名，正在恢复的任务不再映射。
+- [ServerViewport](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/ServerViewport.java>) 保留 TIM 的进程配置、Activity 启动及变更、重建、跨显示器移动、窗口缩放与重布局配置，包括未指定的覆盖项。系统继续管理模式、方向、密度和最大显示范围。键盘、安全区及触控仍使用小窗坐标。未在 TIM 进程安装 Hook。
+- [Android 15/16 测试](<../../app/src/test/java/dev/local/sunwindowdemo/ClientViewportTest.java>) 驱动框架的 `handleWindowingModeChangeIfNeeded`，检查进入、调整大小、恢复全屏的回调及实际状态。真实登录态、键盘和前台进程存活仍需按[设备验收](<../../DEVICE_ACCEPTANCE.md>)复测。
+
+## 0.10.0 / code141 · 长侧滑交接
 
 2026-11-18，fajita 真机反馈长侧滑提示正常，松手后闪过像启动页的画面并留在原页面，浏览器链接能打开小窗。实际 SystemUI 的 `BackAnimationController` 通过 `mBackTransitionHandler.mTransitions` 持有 Shell 转场。code141 在完成原生返回取消后，通过该对象的 `runOnIdle` 交接，按 API35 原生 finish 事务合并顺序延续遮罩。小窗接管以 Hook 预检和 WMS 连接为入口条件，随后执行原生 Freeform 与任务准入检查。[Shell 接口](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/NativeBackTransitions.java>) · [后端接管](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowEngine.java>)
 
-实际 SystemUI 检查覆盖 116 个成员及关键调用顺序。完整版 403 项、小窗版 398 项单元测试全部通过，包含两种 Shell 对象布局下的空闲交接和 API35 手势命令进入任务准入。两个版本均使用与 code140 相同的 Android Debug 证书，修复包待真机复测。[SystemUI 检查](<../../tests/verify_systemui15_target.py>)
+实际 SystemUI 检查覆盖 116 个成员及关键调用顺序。完整版 403 项、小窗版 398 项单元测试全部通过，包含两种 Shell 对象布局下的空闲交接和 API35 手势命令进入任务准入。两个版本均使用与 code140 相同的 Android Debug 证书。用户随后确认普通应用长侧滑可用。[SystemUI 检查](<../../tests/verify_systemui15_target.py>)
 
 2026-11-17 用户提供完整 fajita LineageOS 22.2 ROM 后，本轮按实际 framework/services、Trebuchet 与 Telecom 补充接口适配；详见[指定 ROM 证据与打包说明](<system-features.md>)。当前 [full scope](<../../app/src/full/resources/META-INF/xposed/scope.list>) 为 system/SystemUI/Pixel/AOSP Launcher/Telecom 共5项，[window scope](<../../app/src/window/resources/META-INF/xposed/scope.list>) 为前4项；下方早期提交的三 scope 记录按历史阶段阅读。未新增设备效果保证，原解耦剩余任务不变。
 

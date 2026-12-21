@@ -1,20 +1,29 @@
-"""Check the draft _15.apk's actual DEX ABI and native callers, without a device.
+"""Check the pinned Android 15 SystemUI APKs' actual DEX ABI and native callers.
 
 Usage: python tests/verify_systemui15_target.py --apk /path/to/_15.apk
 Only this SystemUI artifact is verified; framework/services/Launcher are separate.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import zipfile
 import verify_signal_target as dex
-from verify_navbar_target import dex_views
+from verify_navbar_target import VIEW_CAPTURE, VIEW_PARAMS, WINDOW_MANAGER, check_navigation, dex_views
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA256 = "9b922ad353ddab0c2a286804e4960f7d17fc9d82c8767434553645fdb9619f0c"
+FAJITA_DECEMBER = ROOT / "tests/target/lineage-fajita-20261215.json"
 EDGE = "Lcom/android/systemui/navigationbar/gestural/"
 HANDLER = EDGE + "EdgeBackGestureHandler;"
+PANEL_CONTROLLER = EDGE + "BackPanelController;"
+VIEW_CONTROLLER = "Lcom/android/systemui/util/ViewController;"
+BACK_CALLBACK = "Lcom/android/systemui/plugins/NavigationEdgeBackPlugin$BackCallback;"
+SCREENSHOT = "Lcom/android/systemui/screenshot/"
+SCREENSHOT_WINDOW = SCREENSHOT + "ScreenshotWindow;"
+SCREENSHOT_HANDLER = "(" + SCREENSHOT + "ScreenshotData;" + SCREENSHOT + "TakeScreenshotExecutorImpl$sam$java_util_function_Consumer$0;"
+SCREENSHOT_HANDLER += SCREENSHOT + "TakeScreenshotService$RequestCallback;)V"
 INPUT = EDGE + "EdgeBackGestureHandler$$ExternalSyntheticLambda11;"
 RECEIVER = "Lcom/android/systemui/shared/system/InputChannelCompat$InputEventReceiver$1;"
 COMPAT = "Lcom/android/systemui/shared/system/InputMonitorCompat;"
@@ -57,7 +66,11 @@ CONFIG_EVENT = "(Landroid/content/res/Configuration;)V"
 METHODS = {
     HANDLER: [("cancelGesture", MOTION), ("dispatchToBackAnimation", MOTION)],
     INPUT: [("onInputEvent", EVENT)], RECEIVER: [("onInputEvent", EVENT)],
-    EDGE + "BackPanelController;": [("onMotionEvent", MOTION), ("onViewAttached", "()V"), ("onDestroy", "()V")],
+    BACK_CALLBACK: [("cancelBack", "()V")],
+    VIEW_CAPTURE: [("addView", VIEW_PARAMS)],
+    SCREENSHOT + "ScreenshotController;": [("handleScreenshot", SCREENSHOT_HANDLER)],
+    SCREENSHOT_WINDOW: [("removeWindow", "()V")],
+    PANEL_CONTROLLER: [("onMotionEvent", MOTION), ("onViewAttached", "()V"), ("onDestroy", "()V")],
     BACK + ";": [("<init>", BACK_INIT), ("finishBackAnimation", "()V")],
     BACK_TRANSITION: [("<init>", HANDLER_INIT), ("createClosePrepareTransition", "()V")],
     TRANSITIONS: [("runOnIdle", "(Ljava/lang/Runnable;)V"), ("onFinish", FINISH_TRANSITION)],
@@ -80,10 +93,15 @@ METHODS = {
     "Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;": [("updateStatusBarHeight", "()V")],
 }
 FIELDS = {
+    VIEW_CONTROLLER: [("mView", "Landroid/view/View;")],
+    VIEW_CAPTURE: [("windowManager", WINDOW_MANAGER)],
+    PANEL_CONTROLLER: [("backCallback", BACK_CALLBACK)],
+    SCREENSHOT + "ScreenshotController;": [("window", SCREENSHOT_WINDOW)],
+    SCREENSHOT_WINDOW: [("window", "Lcom/android/internal/policy/PhoneWindow;")],
     HANDLER: [("mDisplayId", "I"), ("mInputMonitor", COMPAT), ("mBackAnimation", BACK_IMPL),
               *[(n, "Z") for n in ("mAllowGesture", "mLogGesture", "mInRejectedExclusion")]],
     BACK_IMPL: [("this$0", BACK + ";")],
-    BACK + ";": [("mBackTransitionHandler", BACK_TRANSITION), ("mBackNavigationInfo", "Landroid/window/BackNavigationInfo;"),
+    BACK + ";": [("mApps", "[Landroid/view/RemoteAnimationTarget;"), ("mBackTransitionHandler", BACK_TRANSITION), ("mBackNavigationInfo", "Landroid/window/BackNavigationInfo;"),
                  ("mPostCommitAnimationInProgress", "Z"), ("mShellExecutor", "Lcom/android/wm/shell/common/ShellExecutor;")],
     BACK_TRANSITION: [("mTransitions", TRANSITIONS)],
     TRANSITIONS: [("mKnownTransitions", "Landroid/util/ArrayMap;"), ("mRunWhenIdleQueue", "Ljava/util/ArrayList;")],
@@ -117,7 +135,12 @@ FIELDS = {
 
 
 def verify(apk):
-    assert hashlib.sha256(apk.read_bytes()).hexdigest() == SHA256, "draft APK SHA256 mismatch"
+    targets = {
+        SHA256: "draft _15.apk / fajita 20261110",
+        json.loads(FAJITA_DECEMBER.read_text(encoding="utf-8"))["artifacts"]["systemui"]["sha256"]: "fajita 20261215",
+    }
+    label = targets.get(hashlib.sha256(apk.read_bytes()).hexdigest())
+    assert label, "unknown Android 15 SystemUI APK SHA256"
     source = (ROOT / "app/src/main/java/dev/local/sunwindowdemo/features/shade/LandscapeShade.java").read_text()
     api35 = source.split("String[][] API35_CALLERS = {", 1)[1].split("};", 1)[0]
     required_methods = {owner: list(rows) for owner, rows in METHODS.items()}
@@ -152,6 +175,7 @@ def verify(apk):
     def call(rows, owner, name):
         return any(m["owner"] == owner and m["name"] == name for m in rows)
 
+    assert classes[PANEL_CONTROLLER]["superclass"] == VIEW_CONTROLLER
     native_input = calls(INPUT, "onInputEvent", EVENT)
     panel_dispatch = [m["name"] for m in native_input if m["name"] in ("onMotionEvent", "dispatchToBackAnimation")]
     assert panel_dispatch == ["onMotionEvent", "dispatchToBackAnimation"] * 2, "panel must see terminal UP before Shell"
@@ -188,14 +212,12 @@ def verify(apk):
     assert call(calls(HYDRATE, "emit", EMIT), SPLIT, "shouldUseSplitNotificationShade")
     assert not any(f["name"] == "mBundleEntry" for f in classes[ICON]["fields"])
     assert not any(f["name"] == "mUiHandler" for f in classes[ROTATE]["fields"])
-    assert classes["Lcom/android/systemui/navigationbar/views/NavigationBarTransitions;"]["superclass"] == BAR + ";"
-    for name in ("onInit", "repositionNavigationBar"):
-        assert call(calls(NAV, name, "()V" if name == "onInit" else "(I)V"), NAV, "getBarLayoutParamsForRotation")
-    print(f"PASS: draft Android15 SystemUI SHA256, {count} exact members and native input/Back handoff/notification/signal/shade/navigation callers")
-    print("SystemUI ABI evidence only; device effects and framework/services/Launcher compatibility remain unverified")
+    check_navigation(label, classes, definitions, captured_add=True)
+    print(f"PASS: {label} SystemUI SHA256, {count} exact members and native input/Back handoff/notification/signal/shade/navigation callers")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", type=Path, default=ROOT / "verification/systemui15/SystemUI.apk")
     verify(parser.parse_args().apk)
+    print("SystemUI ABI evidence only; device effects and framework/services/Launcher compatibility remain unverified")

@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=36,manifest=Config.NONE)
+@Config(sdk={35,36},manifest=Config.NONE)
 public class ViewportInsetsTest {
     private static void set(Object target,String name,Object value)throws Exception{
         Field field=target.getClass().getDeclaredField(name);field.setAccessible(true);field.set(target,value);
