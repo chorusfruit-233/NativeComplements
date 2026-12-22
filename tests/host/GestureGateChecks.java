@@ -57,7 +57,11 @@ public final class GestureGateChecks {
         }
         check(g.update(1200,2670,RECTS,many,()->true),"eight visible controls");
         check(event(g,0,45,2140,25)&&event(g,1,45,2140,25),"last mini handle remains protected");
-        check(!g.update(1200,2670,RECTS,java.util.Arrays.copyOf(many,36),()->true),"oversized list rejected");
+        int[] withGrip=java.util.Arrays.copyOf(many,36);
+        System.arraycopy(new int[]{400,100,670,175},0,withGrip,32,4);
+        check(g.update(1200,2670,RECTS,withGrip,()->true),"both grips and seven minis");
+        check(event(g,0,520,124,26)&&event(g,1,520,124,26),"top grip remains protected");
+        check(!g.update(1200,2670,RECTS,java.util.Arrays.copyOf(many,40),()->true),"oversized list rejected");
         System.out.println("PASS: corner/handle stream ownership, central navigation, cancellation, device/display isolation, bounds and defensive copies");
     }
 }

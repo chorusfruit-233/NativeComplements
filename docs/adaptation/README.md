@@ -1,10 +1,10 @@
 # 跨系统接入与小窗拆分索引
 
-## 0.10.0 / code145 适配进度
+## 0.10.0 / code146 适配进度
 
 本轮核对 OnePlus 6T 的 LineageOS 22.2 / 20261215，保留此前 20261110 的验证入口。详见[指定 ROM 证据与打包说明](<system-features.md>)。当前 [full scope](<../../app/src/full/resources/META-INF/xposed/scope.list>) 为 system/SystemUI/Pixel/AOSP Launcher/Telecom 共5项，[window scope](<../../app/src/window/resources/META-INF/xposed/scope.list>) 为前4项；下方早期提交的三 scope 记录按历史阶段阅读。未新增设备效果保证，原解耦剩余任务不变。
 
-当前第一轮小窗解耦与同源独立小窗版正在实施，版本为 `0.10.0` / versionCode `145`。Alive 与其他功能重构仍暂缓。用户已确认 144 竖屏从通知打开 TIM 可用。145 处理横屏 TIM 通知布局、底部白条、窗外点击和多个迷你窗。[小窗适配](<floating-window.md>) · [构建配置](<../../app/build.gradle.kts>)
+当前第一轮小窗解耦与同源独立小窗版正在实施，版本为 `0.10.0` / versionCode `146`。Alive 与其他功能重构仍暂缓。用户已确认 144 竖屏从通知打开 TIM 可用。146 增加普通窗顶部拖动和桌面图标、最近任务卡片还原全屏。[小窗适配](<floating-window.md>) · [构建配置](<../../app/build.gradle.kts>)
 
 ### 已提交并 push 的边界
 

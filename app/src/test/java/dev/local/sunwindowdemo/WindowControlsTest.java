@@ -41,7 +41,7 @@ public class WindowControlsTest {
         try {
             controls.update(frame(1,"mini",false,false));
             FrameLayout root=ReflectionHelpers.getField(controls,"controlsRoot");
-            assertNotNull(root);assertEquals(2,root.getChildCount());layout(root);
+            assertNotNull(root);assertEquals(3,root.getChildCount());layout(root);
             Region region=new Region();controls.fillTouchRegion(region);
             assertTrue(region.toString()+" child="+root.getChildAt(0).getLeft()+","+root.getChildAt(0).getTop()
                 +","+root.getChildAt(0).getRight()+","+root.getChildAt(0).getBottom(),region.contains(150,250));
@@ -72,7 +72,7 @@ public class WindowControlsTest {
             FrameLayout root=ReflectionHelpers.getField(controls,"controlsRoot");
             layout(root);
             assertTrue(ReflectionHelpers.<Boolean>getField(controls,"landscape"));
-            assertEquals(2,root.getChildCount());
+            assertEquals(3,root.getChildCount());
             View handle=root.getChildAt(1);
             assertEquals(330,handle.getTop());assertTrue(handle.getWidth()>handle.getHeight());
             Region region=new Region();controls.fillTouchRegion(region);
@@ -110,5 +110,53 @@ public class WindowControlsTest {
         tap.update(null);
         assertNull(tap.sample(0,450,100,true,1,2,945,945));
         assertNull(tap.sample(1,450,100,true,1,2,945,960));
+    }
+
+    @Test @Config(sdk=35,qualifiers="w420dp-h840dp-port-mdpi")
+    public void topGripDragUsesRawFingerDeltaAndCancelsOnLayoutChange(){
+        var activity=Robolectric.buildActivity(Activity.class).setup();
+        Context context=new ContextWrapper(activity.get()){
+            @Override public Context createWindowContext(int type,Bundle options){return this;}
+        };
+        WindowControls controls=new WindowControls(context);
+        java.util.List<Intent> sent=new java.util.ArrayList<>();
+        android.os.IBinder old=ReflectionHelpers.getStaticField(Wire.class,"endpoint");
+        ReflectionHelpers.setStaticField(Wire.class,"endpoint",new android.os.Binder(){
+            @Override protected boolean onTransact(int code,android.os.Parcel data,android.os.Parcel reply,int flags){
+                assertEquals(Wire.MESSAGE,code);data.enforceInterface(Wire.CHANNEL);
+                sent.add(Intent.CREATOR.createFromParcel(data));return true;
+            }
+        });
+        try{
+            controls.update(frame(1,"normal",false,false).putExtra("layoutId",3));
+            FrameLayout root=ReflectionHelpers.getField(controls,"controlsRoot");layout(root);
+            View grip=root.getChildAt(2);assertEquals(200,grip.getBottom());
+            Region region=new Region();controls.fillTouchRegion(region);
+            assertTrue(region.contains(200,185));assertFalse(region.contains(200,203));
+            assertFalse(region.contains(110,185));assertEquals(8,controls.protectedRects().length);
+            assertFalse(controls.outsideArea(java.util.List.of()).outside(200,185));
+            finger(grip,MotionEvent.ACTION_DOWN,200,185);finger(grip,MotionEvent.ACTION_UP,201,185);
+            assertTrue(sent.isEmpty());
+            finger(grip,MotionEvent.ACTION_DOWN,200,185);finger(grip,MotionEvent.ACTION_MOVE,150,139);
+            finger(grip,MotionEvent.ACTION_UP,157,133);
+            Intent drop=sent.get(sent.size()-1);
+            assertEquals("NORMAL_DROP",drop.getStringExtra("op"));
+            assertEquals(57,drop.getFloatExtra("x",-1),0);assertEquals(148,drop.getFloatExtra("y",-1),0);
+            assertEquals(3,drop.getIntExtra("layoutId",-1));assertEquals(10,drop.getIntExtra("taskId",-1));
+            finger(grip,MotionEvent.ACTION_DOWN,200,185);finger(grip,MotionEvent.ACTION_MOVE,282,225);
+            controls.update(frame(2,"normal",false,false).putExtra("layoutId",4));layout(root);
+            assertEquals("NORMAL_CANCEL",sent.get(sent.size()-1).getStringExtra("op"));
+            int count=sent.size();finger(grip,MotionEvent.ACTION_UP,282,225);
+            assertEquals(count,sent.size());
+            controls.update(frame(3,"mini",false,false));layout(root);
+            assertEquals(View.GONE,grip.getVisibility());
+        }finally{
+            controls.hide();ReflectionHelpers.setStaticField(Wire.class,"endpoint",old);
+            activity.pause().stop().destroy();
+        }
+    }
+    private static void finger(View v,int action,float x,float y){
+        MotionEvent e=MotionEvent.obtain(1,2,action,x,y,0);
+        try{v.dispatchTouchEvent(e);}finally{e.recycle();}
     }
 }

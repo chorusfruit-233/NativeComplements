@@ -141,10 +141,19 @@ def verify_window_probes(probes, streams):
         assert portrait.index("setMaxBounds") < portrait.index("setBounds") < portrait.index("computeScreenAppConfiguration")
         assert calls["updateDisplayFrames"][-1] == "update"
         assert calls["simulateLayoutDisplay"][-2:] == ["createSimulatedSource", "addSource"]
+    if "recycleTask" in calls:
+        inner = calls["startActivityInner"]
+        assert inner.index("resolveReusableTask") < inner.index("isAllowedToStart") < inner.index("recycleTask")
+        recycle = calls["recycleTask"]
+        assert recycle.index("setTargetRootTaskIfNeeded") < recycle.index("complyActivityFlags")
+        assert "resetTaskIfNeeded" in calls["complyActivityFlags"] and "performClearTop" in calls["complyActivityFlags"]
+        assert "isStartResultSuccessful" in calls["handleStartResult"]
+        recent = calls["startActivityFromRecents"]
+        assert recent.index("anyTaskForId") < recent.index("moveTaskToFrontLocked")
     assert calls["scheduleConfigurationChanged"][-1] == "scheduleTransactionItem"
     assert calls["dispatchConfiguration"][-1] == "scheduleClientTransactionItem"
     assert calls["applyTransform"][-4:] == ["setMatrix", "setWindowCrop", "setCornerRadius", "applyTransaction"]
-    print(f"PASS: {len(probes)} configuration, multi-window callback, display and launcher Back instruction streams")
+    print(f"PASS: {len(probes)} configuration, multi-window callback, display and task launch/Back instruction streams")
 
 
 def verify(spec, root, aapt2, rom=None):

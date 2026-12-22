@@ -2,8 +2,11 @@ package dev.local.sunwindowdemo;
 
 /** Shared control decisions and value-state transforms; native ownership and execution stay in the engine. */
 final class WindowControl {
-    enum Route { IGNORE, MUTE, RESTORE_MINI, MINI_SIZE, EDGE, MINI_DRAG, GENERAL }
+    enum Route { IGNORE, MUTE, RESTORE_MINI, MINI_SIZE, EDGE, MINI_DRAG, NORMAL_DRAG, GENERAL }
     record Facts(String form,boolean closing,boolean fullTransition,boolean transitioning,boolean entering,boolean edgeHidden) {}
+    static boolean normalMotion(String op){
+        return "NORMAL_DRAG".equals(op)||"NORMAL_DROP".equals(op)||"NORMAL_CANCEL".equals(op);
+    }
     static boolean entryRequest(String op){
         return op!=null&&switch(op){case "RESIZE","END_RESIZE","RELEASE","NORMAL","MINI","FULL","CLOSE"->true;default->false;};
     }
@@ -11,6 +14,7 @@ final class WindowControl {
     /** Runs after launch cancellation: CLOSE/FULL still cancel a pending launch on an already closing owner. */
     static Route route(String op,Facts f){
         if(f.closing||f.fullTransition&&!"CLOSE".equals(op))return Route.IGNORE;
+        if(normalMotion(op))return "normal".equals(f.form)&&!f.transitioning&&!f.entering?Route.NORMAL_DRAG:Route.IGNORE;
         boolean mini="mini".equals(f.form);
         if("MUTE".equals(op))return mini&&!f.transitioning&&!f.entering?Route.MUTE:Route.IGNORE;
         if("RESTORE_MINI".equals(op))return mini&&f.edgeHidden&&!f.transitioning?Route.RESTORE_MINI:Route.IGNORE;

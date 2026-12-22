@@ -1,5 +1,12 @@
 # 小窗：Hook、系统适配边界与决策／执行现状
 
+## 0.10.0 / code146 · 拖动普通窗和直接还原全屏
+
+- [WindowControls](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowControls.java>) 在普通窗上沿外增加独立短条。按下后移动超过触摸阈值时开始拖动，按显示帧合并位移。顶条和底条分别计入触区、迷你窗遮挡和手势保护。多指、遮挡和布局切换会取消未完成的拖动。
+- [WindowEngine](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowEngine.java>) 核对任务、令牌和布局序号。拖动只改显示坐标。松手后，在当前任务内保存可移动空间的相对位置，旋转或重新展开时按新的安全区换算。保留上下操作区和移动空间，较高的窗口会相应缩小。还原全屏或关闭后不跨任务记忆位置。
+- [DirectLaunch](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/DirectLaunch.java>) 只处理 Android 已选中的原任务。普通桌面图标入口需匹配 MAIN、LAUNCHER、应用、用户和前台启动条件。原生启动许可检查完成后，对没有附加内容或授权的普通图标复用保留当前页面栈。显式清栈、文档、多任务、PendingIntent 和小窗内关联启动按原路径处理。最近任务只接收成功前置已有任务的结果，排除指定根任务或其他窗口模式。
+- 系统报告成功后再次核对任务对象、任务号、用户、挂载状态和父层。还原只处理该关联组，清除关闭时结束应用的标志。系统选择其他任务时不按包名强制合并。应用或 Android 仍可能因配置变化重建页面。详见[真机验收](<../../DEVICE_ACCEPTANCE.md>)。
+
 ## 0.10.0 / code145 · 横屏与多个迷你窗
 
 用户确认 144 的 TIM 竖屏通知小窗可用，横屏仍会退出。旧日志中的 SIGKILL 无法确定发送方。此次改动针对横屏窗口切换期间的配置差异，待在一加 6T 上复测。

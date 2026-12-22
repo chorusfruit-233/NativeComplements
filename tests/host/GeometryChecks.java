@@ -38,6 +38,20 @@ public final class GeometryChecks {
             check(mini.x()>=80&&mini.y()+mini.height()*mini.scale()<=bottom-32,"mini visible");
             check(mini.scale()<=p.scale(),"mini cannot grow");
         }
+        for(boolean wide:new boolean[]{false,true})for(boolean appWide:new boolean[]{false,true}){
+            int left=wide?79:0,top=wide?68:79,right=wide?2340:1080,bottom=wide?1080:2272;
+            int margin=wide?11:34;
+            float density=450/160f;
+            var area=Geometry.normalArea(left,top,right,bottom,density,margin,wide);
+            var base=Geometry.place(1080,2340,appWide,left,top,right,bottom-(wide?Geometry.handleSpace(bottom-top,density):0),margin);
+            var home=area.fit(base,null);
+            var tl=area.move(home,-9999,-9999);
+            var br=area.move(home,9999,9999);
+            check(tl.x()<br.x()&&tl.y()<br.y(),"top grip can move on both axes");
+            check(tl.x()>=left&&tl.y()>=top+Math.round(Geometry.GRIP_DP*density),"cutout and grip fit");
+            check(br.x()+home.width()*home.scale()<=right+.01&&br.y()+home.height()*home.scale()+48*density<=bottom+.01,"lower handle fits");
+            check(area.fit(base,area.anchor(br,null)).equals(br),"normal position survives layout refresh");
+        }
         Geometry.Placement wideCanvas=Geometry.place(1200,true,0,100,1200,2600,32);
         Geometry.Placement expanded=Geometry.miniTopRight(wideCanvas,wideCanvas.scale(),0,100,1200,2600,32,true);
         check(Math.abs(expanded.x()-32)<.01f&&Math.abs(expanded.x()+expanded.width()*expanded.scale()-1168)<.01f,"expanded landscape mini has symmetric side margins");

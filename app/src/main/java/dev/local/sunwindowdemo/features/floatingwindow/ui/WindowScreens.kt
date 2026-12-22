@@ -26,7 +26,7 @@ fun WindowScreen(p: WindowPreferences, navigate: (Page) -> Unit, toggleControl: 
     GroupTitle("小窗设置")
     SettingsGroup {
         SettingRow("手势与菜单", onClick = { navigate(Page.Gestures) }, leading = { Glyph("gesture") })
-        SettingRow("窗口与多任务", onClick = { navigate(Page.Behavior) }, leading = { Glyph("window") })
+        SettingRow("窗口与多任务", "按住小窗顶部短条可以移动窗口", onClick = { navigate(Page.Behavior) }, leading = { Glyph("window") })
         SettingRow("小窗触发限制", onClick = { navigate(Page.Prevention) }, leading = { Glyph("check") })
     }
 }
@@ -64,7 +64,7 @@ fun BehaviorScreen(p: WindowPreferences, boolean: (String, Boolean) -> Unit, num
         ToggleRow("新开小窗时自动最小化", value = p.autoMinimizeOnOpen) { boolean("autoMinimizeOnOpen", it) }
         ToggleRow("双击空白处关闭", "小窗外的点击会传给下层应用。开启后，双击还会关闭小窗。", value = p.doubleClose) { boolean("doubleClose", it) }
         ToggleRow("贴边锁屏继续运行", value = p.keepEdgeAwake) { boolean("keepEdgeAwake", it) }
-        ToggleRow("关闭小窗时结束应用", value = p.endOnClose) { boolean("endOnClose", it) }
+        ToggleRow("关闭小窗时结束应用", "点桌面图标还原全屏时，应用会继续运行。", value = p.endOnClose) { boolean("endOnClose", it) }
         ToggleRow("在多任务中隐藏小窗应用", value = p.hideRecents) { boolean("hideRecents", it) }
     }
 }

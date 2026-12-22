@@ -311,4 +311,101 @@ public class LinkedWindowsTest {
         assertSame(tasks.get(3),SystemUiHost.firstUnmanagedTask(tasks,new int[]{36,10,21,65}));
         assertNull(SystemUiHost.firstUnmanagedTask(tasks,new int[]{44,10,21,36,65}));
     }
+
+    public static final class Start {
+        final Object mStartActivity=this,mRequest=this;
+        final Intent intent=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClassName("com.example.app","com.example.app.Main")
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        Object mTargetTask,originatingPendingIntent,resultTo,mSourceRecord;
+        boolean mDoResume=true,avoid;
+        String launchedFromPackage="com.android.launcher3";
+        int mUserId=0,uid=10227;
+        public int getUid(){return uid;}
+        public boolean avoidMoveToFront(){return avoid;}
+        public Object getTask(){return mTargetTask;}
+    }
+    @Test public void directLaunchUsesExactOwnedTaskAndExcludesPendingIntentsAndLinkedNavigation()throws Throwable{
+        Class<?> unsafe=Class.forName("sun.misc.Unsafe");Field singleton=unsafe.getDeclaredField("theUnsafe");singleton.setAccessible(true);
+        FrameworkAccess access=(FrameworkAccess)unsafe.getMethod("allocateInstance",Class.class)
+            .invoke(singleton.get(null),FrameworkAccess.class);
+        set(access,"methods",new java.util.HashMap<>());set(access,"fields",new java.util.HashMap<>());
+        var normal=(WindowEngine.Session)create(71,1);
+        var mini=(WindowEngine.Session)create(72,1);
+        normal.uid=mini.uid=10227;mini.frame="mini";mini.token=Wire.token();mini.edgeHidden=true;
+        save(normal);save(mini);set(engine,"active",normal);
+        Start start=new Start();start.mTargetTask=normal.task;
+        assertSame(normal,DirectLaunch.selected(access,engine,start));
+        start.mTargetTask=mini.task;assertSame(mini,DirectLaunch.selected(access,engine,start));
+        assertSame(mini,engine.recentsTarget(72));assertNull(engine.recentsTarget(80));
+        start.mTargetTask=new Object();assertNull(DirectLaunch.selected(access,engine,start));
+        start.mTargetTask=normal.task;start.originatingPendingIntent=new Object();
+        assertNull(DirectLaunch.selected(access,engine,start));
+        start.originatingPendingIntent=null;start.mSourceRecord=start;
+        assertNull(DirectLaunch.selected(access,engine,start));start.mSourceRecord=null;
+        start.avoid=true;assertNull(DirectLaunch.selected(access,engine,start));start.avoid=false;
+        start.uid++;assertNull(DirectLaunch.selected(access,engine,start));start.uid--;
+        start.mUserId++;assertNull(DirectLaunch.selected(access,engine,start));start.mUserId--;
+        start.resultTo=start;assertNull(DirectLaunch.selected(access,engine,start));start.resultTo=null;
+        start.mDoResume=false;assertNull(DirectLaunch.selected(access,engine,start));start.mDoResume=true;
+        normal.restoring=true;assertNull(DirectLaunch.selected(access,engine,start));assertNull(engine.recentsTarget(71));
+    }
+    @Test public void plainAppIconExcludesDocumentsLinksAndExplicitTaskReplacement(){
+        Start a=new Start();
+        String pkg="com.example.app",caller="com.android.launcher3";
+        assertTrue(DirectLaunch.icon(a.intent,pkg,caller));
+        for(int flag:new int[]{Intent.FLAG_ACTIVITY_NEW_DOCUMENT,Intent.FLAG_ACTIVITY_MULTIPLE_TASK,
+            Intent.FLAG_ACTIVITY_CLEAR_TASK,Intent.FLAG_ACTIVITY_CLEAR_TOP,Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT})
+            assertFalse(DirectLaunch.icon(new Intent(a.intent).addFlags(flag),pkg,caller));
+        assertFalse(DirectLaunch.icon(new Intent(a.intent).setAction(Intent.ACTION_VIEW),pkg,caller));
+        assertFalse(DirectLaunch.icon(new Intent(a.intent).setData(android.net.Uri.parse("https://example.org")),pkg,caller));
+        assertFalse(DirectLaunch.icon(a.intent,pkg,Wire.PKG));
+        assertFalse(DirectLaunch.icon(a.intent,pkg,pkg));
+        assertFalse(DirectLaunch.icon(a.intent,"com.example.other",caller));
+    }
+
+    public static final class DirectTask {
+        final int mTaskId=76,mUserId=0,mDisplayId=0;
+        final Object mSurfaceAnimator=new Object(){public boolean hasLeash(){return true;}};
+        final NativeSurfaceTransaction pending=new NativeSurfaceTransaction();
+        android.view.SurfaceControl mSurfaceControl;
+        public NativeSurfaceTransaction getPendingTransaction(){return pending;}
+        public DirectTask lookup(int id,int match){return id==mTaskId?this:null;}
+        public DirectTask topRunningActivity(){return this;}
+        public DirectTask getDisplayContent(){return this;}
+        public Object getParent(){return this;}
+        public boolean isAttached(){return true;}
+        public boolean isRootTask(){return true;}
+        public boolean isLeafTask(){return true;}
+        public int getRelativeDisplayRotation(){return 0;}
+    }
+    @Test @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    public void directStartRestoresForegroundWithoutEndingAppOrReleasingOtherWindows()throws Throwable{
+        Class<?> unsafe=Class.forName("sun.misc.Unsafe");Field singleton=unsafe.getDeclaredField("theUnsafe");singleton.setAccessible(true);
+        FrameworkAccess access=(FrameworkAccess)unsafe.getMethod("allocateInstance",Class.class)
+            .invoke(singleton.get(null),FrameworkAccess.class);
+        set(access,"methods",new java.util.HashMap<>());set(access,"fields",new java.util.HashMap<>());
+        set(access,"lookup",DirectTask.class.getMethod("lookup",int.class,int.class));
+        set(access,"tda",DirectTask.class);
+        DirectTask task=new DirectTask();
+        set(engine,"a",access);set(engine,"root",task);set(engine,"lock",new Object());
+        set(engine,"context",org.robolectric.RuntimeEnvironment.getApplication());
+        set(engine,"endOnClose",true);
+        var target=(WindowEngine.Session)create(76,1);
+        var other=(WindowEngine.Session)create(77,1);
+        target.task=task;target.parent=task;target.uid=10227;target.endOnClose=true;
+        target.frame="mini";target.edgeHidden=true;other.token=Wire.token();
+        save(target);save(other);set(engine,"active",other);
+        engine.directStarted(target,other.task,"icon");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(target.restoring);
+        engine.directStarted(target,task,"icon");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        // Simulate a native transition holding the surface. The foreground restore
+        // is queued, without moving the task to the back or arming end-on-close.
+        assertTrue(target.restoring);assertTrue(target.restoreForeground);
+        assertFalse(target.endOnClose);assertFalse(target.backRequested);
+        assertSame(other,get(engine,"active"));assertFalse(other.restoring);
+        assertFalse((boolean)get(engine,"recovering"));
+    }
 }

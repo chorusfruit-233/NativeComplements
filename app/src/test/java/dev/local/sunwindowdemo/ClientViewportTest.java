@@ -624,4 +624,36 @@ public class ClientViewportTest {
         engine.shareLaunch.remove();
         assertNull(engine.activityViewport(Activity.token));
     }
+
+    @Test public void normalDragCommitsOnlyOnReleaseAndSurvivesRefreshMiniAndRotation()throws Exception{
+        var s=convert();
+        Task task=(Task)s.task;
+        Geometry.Placement home=s.normalPlacement;
+        int version=s.layoutId;
+        assertTrue(WindowEngine.moveNormal(s,"NORMAL_DRAG",0,100));
+        assertNotEquals(home,s.dragPlacement);assertEquals(home,s.normalPlacement);
+        assertEquals(s.dragPlacement,engine.normalForIme(s));
+        assertTrue(WindowEngine.moveNormal(s,"NORMAL_CANCEL",0,0));assertEquals(home,engine.normalForIme(s));
+        assertFalse(WindowEngine.moveNormal(s,"NORMAL_DROP",Float.NaN,0));
+        assertTrue(WindowEngine.moveNormal(s,"NORMAL_DROP",10000,10000));
+        Geometry.Placement dropped=s.normalPlacement;
+        assertEquals(home.scale(),dropped.scale(),0);
+        assertEquals(s.normalArea.right(),dropped.x()+dropped.scale()*dropped.width(),.001);
+        assertEquals(s.normalArea.bottom(),dropped.y()+dropped.scale()*dropped.height(),.001);
+        synchronized(lock){
+            for(String form:List.of("normal","mini","normal")){
+                s.frame=form;
+                access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
+                assertEquals(dropped,s.normalPlacement);assertEquals(version,s.layoutId);
+            }
+            assertTrue(WindowEngine.moveNormal(s,"NORMAL_DRAG",5,70));
+            task.display.frame.set(0,0,2340,1080);task.display.rotation=1;
+            access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
+            assertNull(s.dragPlacement);assertNotEquals(version,s.layoutId);
+            var landscape=s.normalPlacement;
+            assertEquals(s.normalArea.right(),landscape.x()+landscape.scale()*landscape.width(),.002);
+            assertTrue(landscape.y()>=s.normalArea.top());
+            assertTrue(landscape.y()+landscape.height()*landscape.scale()<=s.normalArea.bottom()+.002f);
+        }
+    }
 }

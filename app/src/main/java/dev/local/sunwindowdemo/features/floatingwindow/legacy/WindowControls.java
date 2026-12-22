@@ -17,7 +17,10 @@ import java.lang.reflect.*;
 final class WindowControls {
     private final Context c,host;
     private final WindowManager wm;
-    private static final int HANDLE=1;
+    private static final int HANDLE=1,GRIP=2;
+    private int layoutId,gripPointer=-1;
+    private float gripDownX,gripDownY,gripStartX,gripStartY;
+    private boolean gripMoving;
     private final List<View> views=new ArrayList<>();
     private final List<WindowManager.LayoutParams> params=new ArrayList<>();
     private FrameLayout controlsRoot;
@@ -113,6 +116,10 @@ final class WindowControls {
         boolean rebuild=!Objects.equals(token,key)||taskId!=i.getIntExtra("taskId",-1)||views.isEmpty();
         if(rebuild){hide();token=key;}
         taskId=i.getIntExtra("taskId",-1);
+        int nextLayout=i.getIntExtra("layoutId",0);
+        if(gripPointer>=0&&(layoutId!=nextLayout||!"normal".equals(next)||transitioning||inputPending||systemBlocked
+            ||display.width()!=displayW||display.height()!=displayH))cancelGrip();
+        layoutId=nextLayout;
         if(barDragging&&(display.width()!=displayW||display.height()!=displayH||!"normal".equals(next)
                 ||i.getIntExtra("logicalW",logicalW)!=logicalW||i.getIntExtra("logicalH",logicalH)!=logicalH
                 ||transitioning&&!inputPending))stopBarDrag();
@@ -254,7 +261,7 @@ final class WindowControls {
             bar.setOnTouchListener(new View.OnTouchListener(){
                 float start,startScale;int axis;
                 public boolean onTouch(View v,MotionEvent e){
-                    if(systemBlocked||fullTransition||transitioning&&!inputPending||!"normal".equals(frame)
+                    if(systemBlocked||gripPointer>=0||fullTransition||transitioning&&!inputPending||!"normal".equals(frame)
                         ||views.size()<=HANDLE||views.get(HANDLE)!=v)return true;
                     if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
                         dragging=barDragging=true;start=e.getRawY();startScale=scale;axis=logicalH;
@@ -278,7 +285,63 @@ final class WindowControls {
                 }
             });add(bar);
         }
-
+        // Keep the touch target entirely above the app, even when its toolbar
+        // contains navigation or search actions. The lower grip retains resizing.
+        View grip=new ClearView(){
+            final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas){
+                super.onDraw(canvas);
+                float cx=getWidth()/2f,cy=getHeight()/2f;
+                float half=Math.min(dp(gripMoving?26:21),getWidth()*.4f);
+                float radius=dp(3);
+                paint.setColor(0x82000000);
+                canvas.drawRoundRect(cx-half-dp(3),cy-radius,cx+half+dp(3),cy+radius,radius,radius,paint);
+                paint.setColor(gripMoving?0xffffffff:0xffe9edef);
+                canvas.drawRoundRect(cx-half,cy-dp(1.65f),cx+half,cy+dp(1.65f),radius,radius,paint);
+            }
+        };
+        grip.setContentDescription("按住拖动小窗");
+        grip.setOnTouchListener(this::moveGrip);
+        add(grip);
+    }
+    private boolean moveGrip(View v,MotionEvent e){
+        int action=e.getActionMasked();
+        if(systemBlocked||dragging||transitioning||inputPending||!"normal".equals(frame)
+            ||views.size()<=GRIP||views.get(GRIP)!=v)return true;
+        if(action==MotionEvent.ACTION_DOWN){
+            cancelGrip();
+            gripPointer=e.getPointerId(0);gripDownX=e.getRawX();gripDownY=e.getRawY();
+            gripStartX=x;gripStartY=y;
+            return true;
+        }
+        if(gripPointer<0)return true;
+        if(action==MotionEvent.ACTION_CANCEL||e.getPointerCount()!=1||gripPointer!=e.getPointerId(0)){
+            cancelGrip();return true;
+        }
+        float dx=e.getRawX()-gripDownX,dy=e.getRawY()-gripDownY;
+        if(action==MotionEvent.ACTION_MOVE){
+            if(!gripMoving){
+                if(Math.hypot(dx,dy)<=ViewConfiguration.get(c).getScaledTouchSlop())return true;
+                gripMoving=true;v.invalidate();v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            }
+            sendMove("NORMAL_DRAG",gripStartX+dx,gripStartY+dy);
+        }else if(action==MotionEvent.ACTION_UP){
+            if(gripMoving){
+                clearMotion();
+                Wire.control(c,"NORMAL_DROP",token,taskId,0,gripStartX+dx,gripStartY+dy,layoutId);
+            }
+            gripPointer=-1;gripMoving=false;v.invalidate();
+        }
+        return true;
+    }
+    private void cancelGrip(){
+        if(gripPointer<0)return;
+        gripPointer=-1;
+        if(gripMoving){
+            gripMoving=false;clearMotion();
+            if(token!=null)Wire.control(c,"NORMAL_CANCEL",token,taskId,0,0,0,layoutId);
+            if(views.size()>GRIP)views.get(GRIP).invalidate();
+        }
     }
     private void postMotion(){if(!motionPosted){motionPosted=true;frames.postFrameCallback(motionFrame);}}
     private void motionFrame(long time){
@@ -334,7 +397,7 @@ final class WindowControls {
     }
     private void flushMotion(){
         if(motionOp==null)return;String op=motionOp;motionOp=null;
-        if(token!=null)Wire.control(c,op,token,taskId,motionScale,motionX,motionY);
+        if(token!=null)Wire.control(c,op,token,taskId,motionScale,motionX,motionY,WindowControl.normalMotion(op)?layoutId:-1);
     }
     private void sendMove(String op,float px,float py){scheduleMotion(op,0,px,py);}
     private void sendMoveScale(float s){
@@ -353,9 +416,8 @@ final class WindowControls {
         Region region=new Region();
         if(token==null||systemBlocked||!"normal".equals(frame)||views.isEmpty())return region;
         region.set(new Rect((int)Math.floor(x),(int)Math.floor(y),(int)Math.ceil(x+w),(int)Math.ceil(y+h)));
-        if(views.size()>HANDLE&&views.get(HANDLE).getVisibility()==View.VISIBLE){
-            WindowManager.LayoutParams p=params.get(HANDLE);region.op(p.x,p.y,p.x+p.width,p.y+p.height,Region.Op.UNION);
-        }
+        region.op(controlBounds(HANDLE),Region.Op.UNION);
+        region.op(controlBounds(GRIP),Region.Op.UNION);
         return region;
     }
     void normalOcclusion(Region region){
@@ -445,7 +507,7 @@ final class WindowControls {
         if(index>=views.size())return;
         WindowMetrics metrics=layoutMetrics==null?wm.getCurrentWindowMetrics():layoutMetrics;
         int avoid=index==0&&"mini".equals(frame)?0:WindowInsets.Type.displayCutout();
-        if(!landscape)avoid|=WindowInsets.Type.systemBars();
+        if(!landscape||index==GRIP)avoid|=WindowInsets.Type.systemBars();
         else if(index==HANDLE)avoid|=WindowInsets.Type.navigationBars();
         Insets bars=avoid==0?Insets.NONE:metrics.getWindowInsets().getInsetsIgnoringVisibility(avoid);
         float right=Math.min(x+w,metrics.getBounds().width()-bars.right);
@@ -502,6 +564,11 @@ final class WindowControls {
         if(landscape)touchLength=Math.min(w,touchLength);
         rect(HANDLE,x+w/2-touchLength/2,y+h,touchLength,dp(48));
         if(!nativeHandle&&views.size()>HANDLE)views.get(HANDLE).invalidate();
+        if(inputPending||transitioning)views.get(GRIP).setVisibility(View.GONE);
+        else{
+            float gripWidth=Math.min(w,dp(92)),height=dp(Geometry.GRIP_DP);
+            rect(GRIP,x+(w-gripWidth)/2,y-height,gripWidth,height);
+        }
         changed();
     }
     private Rect controlBounds(int index){
@@ -510,7 +577,7 @@ final class WindowControls {
         return new Rect(p.x,p.y,p.x+p.width,p.y+p.height);
     }
     OutsideDoubleTap.Area outsideArea(Collection<WindowControls> minis){
-        if(systemBlocked||transitioning||inputPending||dragging||!"normal".equals(frame)
+        if(systemBlocked||transitioning||inputPending||dragging||gripPointer>=0||!"normal".equals(frame)
             ||token==null||layoutMetrics==null||views.isEmpty())return null;
         Rect active=new Rect(layoutMetrics.getBounds());
         active.inset(layoutMetrics.getWindowInsets().getInsetsIgnoringVisibility(
@@ -529,8 +596,8 @@ final class WindowControls {
     }
     private int[] unoccludedProtectedRects(){
         if(systemBlocked||transitioning&&!inputPending)return new int[0];
-        // Keep the existing one-rectangle GestureGate contract. Protect the
-        // compact buttons, rather than the potentially wide landscape preview.
+        // Only protect the compact buttons on a mini. The normal window
+        // contributes separate rectangles for its upper and lower grips.
         if(edgeHidden&&!params.isEmpty()&&views.get(0).getVisibility()==View.VISIBLE){
             WindowManager.LayoutParams p=params.get(0);return new int[]{p.x,p.y,p.x+p.width,p.y+p.height};
         }
@@ -540,8 +607,13 @@ final class WindowControls {
             int left=p.x+(p.width-width)/2,top=p.y+(p.height-height)/2;
             return new int[]{left,top,left+width,top+height};
         }
-        WindowManager.LayoutParams p=views.size()>HANDLE&&views.get(HANDLE).getVisibility()==View.VISIBLE?params.get(HANDLE):null;
-        return p==null?new int[0]:new int[]{p.x,p.y,p.x+p.width,p.y+p.height};
+        Rect lower=controlBounds(HANDLE),upper=controlBounds(GRIP);
+        if(lower.isEmpty()&&upper.isEmpty())return new int[0];
+        if(lower.isEmpty()||upper.isEmpty()){
+            Rect only=lower.isEmpty()?upper:lower;
+            return new int[]{only.left,only.top,only.right,only.bottom};
+        }
+        return new int[]{lower.left,lower.top,lower.right,lower.bottom,upper.left,upper.top,upper.right,upper.bottom};
     }
     // SunOS pinned_window_overlay.xml: 42dp light circular actions, 18dp
     // original vector icons, 20dp spacing; mute first, then scale.
@@ -613,7 +685,7 @@ final class WindowControls {
     void systemOverlay(boolean blocked){
         if(systemBlocked==blocked)return;systemBlocked=blocked;
         if(blocked){
-            clearEdgeHold();clearMotion();
+            cancelGrip();clearEdgeHold();clearMotion();
             if(edgeGesture!=0)cancelEdgeDrag();
             else if(miniDragBase!=null)cancelMiniDrag();
             else if(dragging&&token!=null)Wire.control(c,"NORMAL",token,taskId,0,0,0);
@@ -685,7 +757,7 @@ final class WindowControls {
         else for(View v:views)try{wm.removeViewImmediate(v);}catch(RuntimeException ignored){}
         views.clear();params.clear();unclippedBounds.clear();miniTouchActive=false;hideDismiss();
     }
-    void hide(){stopBarDrag();cancelEdgeDrag();cancelMiniDrag();clearMotion();hideViews();frame="";token=null;dragging=false;changed();}
+    void hide(){cancelGrip();stopBarDrag();cancelEdgeDrag();cancelMiniDrag();clearMotion();hideViews();frame="";token=null;dragging=false;changed();}
     void close(){send("CLOSE",0,0,0);hide();}
     void imeTop(int top){if(imeTop==top)return;imeTop=top;if(!views.isEmpty()&&!transitioning&&!dragging)layout();}
 }

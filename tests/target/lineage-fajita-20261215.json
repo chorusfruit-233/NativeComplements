@@ -66,7 +66,10 @@
       "Landroid/app/ConfigurationController;": "Ljava/lang/Object;"
     },
     "services": {
-      "Lcom/android/server/wm/DisplayFrames;": "Ljava/lang/Object;"
+      "Lcom/android/server/wm/DisplayFrames;": "Ljava/lang/Object;",
+      "Lcom/android/server/wm/ActivityStarter$Request;": "Ljava/lang/Object;",
+      "Lcom/android/server/wm/ActivityTaskSupervisor;": "Ljava/lang/Object;",
+      "Lcom/android/server/wm/SafeActivityOptions;": "Ljava/lang/Object;"
     }
   },
   "checks": [
@@ -429,6 +432,142 @@
       "descriptor": "(Landroid/graphics/Rect;)V",
       "kind": "methods",
       "access_flags": 1
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "mDoResume",
+      "descriptor": "Z",
+      "kind": "fields",
+      "access_flags": 2
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "mAddingToTask",
+      "descriptor": "Z",
+      "kind": "fields",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "mStartActivity",
+      "descriptor": "Lcom/android/server/wm/ActivityRecord;",
+      "kind": "fields",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "mTargetTask",
+      "descriptor": "Lcom/android/server/wm/Task;",
+      "kind": "fields",
+      "access_flags": 2
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "mSourceRecord",
+      "descriptor": "Lcom/android/server/wm/ActivityRecord;",
+      "kind": "fields",
+      "access_flags": 2
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "mRequest",
+      "descriptor": "Lcom/android/server/wm/ActivityStarter$Request;",
+      "kind": "fields",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "avoidMoveToFront",
+      "descriptor": "()Z",
+      "kind": "methods",
+      "access_flags": 2
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "complyActivityFlags",
+      "descriptor": "(Lcom/android/server/wm/Task;Lcom/android/server/wm/ActivityRecord;Lcom/android/server/uri/NeededUriGrants;)V",
+      "kind": "methods",
+      "access_flags": 2
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "recycleTask",
+      "descriptor": "(Lcom/android/server/wm/Task;Lcom/android/server/wm/ActivityRecord;Lcom/android/server/wm/Task;Lcom/android/server/uri/NeededUriGrants;Lcom/android/server/wm/BackgroundActivityStartController$BalVerdict;)I",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "startActivityInner",
+      "descriptor": "(Lcom/android/server/wm/ActivityRecord;Lcom/android/server/wm/ActivityRecord;Landroid/service/voice/IVoiceInteractionSession;Lcom/android/internal/app/IVoiceInteractor;ILandroid/app/ActivityOptions;Lcom/android/server/wm/Task;Lcom/android/server/wm/TaskFragment;Lcom/android/server/wm/BackgroundActivityStartController$BalVerdict;Lcom/android/server/uri/NeededUriGrants;I)I",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityRecord;",
+      "name": "mUserId",
+      "descriptor": "I",
+      "kind": "fields",
+      "access_flags": 16
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter$Request;",
+      "name": "originatingPendingIntent",
+      "descriptor": "Lcom/android/server/am/PendingIntentRecord;",
+      "kind": "fields",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityTaskSupervisor;",
+      "name": "startActivityFromRecents",
+      "descriptor": "(IIILcom/android/server/wm/SafeActivityOptions;)I",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/SafeActivityOptions;",
+      "name": "getOriginalOptions",
+      "descriptor": "()Landroid/app/ActivityOptions;",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ActivityOptions;",
+      "name": "getLaunchRootTask",
+      "descriptor": "()Landroid/window/WindowContainerToken;",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ActivityOptions;",
+      "name": "getLaunchDisplayId",
+      "descriptor": "()I",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ActivityOptions;",
+      "name": "getLaunchWindowingMode",
+      "descriptor": "()I",
+      "kind": "methods",
+      "access_flags": 1
     }
   ],
   "window_probes": [
@@ -613,6 +752,41 @@
       "name": "simulateLayoutDisplay",
       "descriptor": "(Lcom/android/server/wm/DisplayFrames;)V",
       "instruction_sha256": "d635949d9a97174dfc85b692cac2e394b76b1f87b0dd33f610fd4f8300843e4d"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "complyActivityFlags",
+      "descriptor": "(Lcom/android/server/wm/Task;Lcom/android/server/wm/ActivityRecord;Lcom/android/server/uri/NeededUriGrants;)V",
+      "instruction_sha256": "1cc46b546caabd5053b2e62093f5ae6c3adb66a4d5a8e1f70436b127c5bfdc38"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "recycleTask",
+      "descriptor": "(Lcom/android/server/wm/Task;Lcom/android/server/wm/ActivityRecord;Lcom/android/server/wm/Task;Lcom/android/server/uri/NeededUriGrants;Lcom/android/server/wm/BackgroundActivityStartController$BalVerdict;)I",
+      "instruction_sha256": "a1a8cf9aee1b107f67dc6e8c9ffdecfe5a04af3e4f70af38f7efff1bc93f88a5"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "startActivityInner",
+      "descriptor": "(Lcom/android/server/wm/ActivityRecord;Lcom/android/server/wm/ActivityRecord;Landroid/service/voice/IVoiceInteractionSession;Lcom/android/internal/app/IVoiceInteractor;ILandroid/app/ActivityOptions;Lcom/android/server/wm/Task;Lcom/android/server/wm/TaskFragment;Lcom/android/server/wm/BackgroundActivityStartController$BalVerdict;Lcom/android/server/uri/NeededUriGrants;I)I",
+      "instruction_sha256": "f1032fc6d79854e91f83deaf2d1f9c27f67ce056f2afd85ec151d2071ab1013a"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityStarter;",
+      "name": "handleStartResult",
+      "descriptor": "(Lcom/android/server/wm/ActivityRecord;Landroid/app/ActivityOptions;IZLandroid/window/RemoteTransition;Lcom/android/server/wm/Transition;)Lcom/android/server/wm/Task;",
+      "instruction_sha256": "951ff9ecc85b388c6cb7e032f87f0db96394b8eddaf7996d3603bbd6194dff0e"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityTaskSupervisor;",
+      "name": "startActivityFromRecents",
+      "descriptor": "(IIILcom/android/server/wm/SafeActivityOptions;)I",
+      "instruction_sha256": "9e662cd9a6a82661042e900743a177916cf87fa21c0959773cbb9b334d48daeb"
     }
   ]
 }

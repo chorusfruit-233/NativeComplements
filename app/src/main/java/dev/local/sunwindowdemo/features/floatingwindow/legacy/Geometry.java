@@ -70,6 +70,37 @@ final class Geometry {
     static int handleSpace(int safeHeight,float density){
         return Math.min(safeHeight/4,Math.round(68*density));
     }
+    static final int GRIP_DP=28;
+    record Anchor(float x,float y) {}
+    /** Physical display coordinates for the normal window. Both grips stay reachable. */
+    record NormalArea(float left,float top,float right,float bottom){
+        Placement fit(Placement p,Anchor anchor){
+            // Keep some travel even when a portrait app would fill the landscape
+            // display from grip to grip. Ordinary portrait windows keep their scale.
+            float scale=Math.min(p.scale,Math.min((right-left)*.96f/p.width,(bottom-top)*.92f/p.height));
+            if(!(scale>0))throw new IllegalArgumentException("normal area");
+            float w=p.width*scale,h=p.height*scale;
+            float x=anchor==null?p.x+(p.width*p.scale-w)/2:left+anchor.x*(right-left-w);
+            float y=anchor==null?p.y+(p.height*p.scale-h)/2:top+anchor.y*(bottom-top-h);
+            return move(new Placement(p.width,p.height,scale,x,y),x,y);
+        }
+        Placement move(Placement p,float x,float y){
+            if(!Float.isFinite(x)||!Float.isFinite(y))throw new IllegalArgumentException("position");
+            return new Placement(p.width,p.height,p.scale,clamp(x,left,right-p.width*p.scale),
+                clamp(y,top,bottom-p.height*p.scale));
+        }
+        Anchor anchor(Placement p,Anchor previous){
+            float dx=right-left-p.width*p.scale,dy=bottom-top-p.height*p.scale;
+            return new Anchor(dx<1?(previous==null?.5f:previous.x):clamp((p.x-left)/dx,0,1),
+                dy<1?(previous==null?.5f:previous.y):clamp((p.y-top)/dy,0,1));
+        }
+    }
+    static NormalArea normalArea(int left,int top,int right,int bottom,float density,float margin,boolean landscape){
+        int height=bottom-top;
+        int grip=Math.min(Math.round(GRIP_DP*density),height/6);
+        int pull=landscape?handleSpace(height,density):Math.min(Math.round(48*density),height/4);
+        return new NormalArea(left+margin,top+grip,right-margin,bottom-pull);
+    }
     static int defaultLongSide(int logicalShort){return Math.round(logicalShort*(16f/9f));}
     static Placement place(int logicalShort, boolean appLandscape,
             int left, int top, int right, int bottom, int margin) {

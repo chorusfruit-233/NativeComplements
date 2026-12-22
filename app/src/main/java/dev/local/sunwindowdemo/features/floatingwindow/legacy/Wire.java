@@ -141,8 +141,12 @@ final class Wire {
     }
     static void control(Context c,String op,String token,float value,float x,float y) { control(c,op,token,-1,value,x,y); }
     static void control(Context c,String op,String token,int taskId,float value,float x,float y) {
+        control(c,op,token,taskId,value,x,y,-1);
+    }
+    static void control(Context c,String op,String token,int taskId,float value,float x,float y,int layoutId) {
         Intent i=new Intent(COMMAND).setPackage("android").putExtra("protocol",PROTOCOL)
             .putExtra("op",op).putExtra("token",token).putExtra("taskId",taskId).putExtra("scale",value).putExtra("x",x).putExtra("y",y);
+        if(layoutId>=0)i.putExtra("layoutId",layoutId);
         if(transmit(endpoint,i))return;
         endpoint=null;
         c.sendBroadcast(i,null,BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());

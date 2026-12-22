@@ -127,7 +127,7 @@ final class WindowEngine {
             data.enforceInterface(Wire.CHANNEL);
             Intent i=Intent.CREATOR.createFromParcel(data);data.enforceNoDataAvail();
             String op=i.getStringExtra("op");
-            if(!java.util.Set.of("RESIZE","END_RESIZE","MOVE","RELEASE","DOCK","MINI","NORMAL","FULL","CLOSE","MINI_SIZE","MUTE","RESTORE_MINI","MINI_DRAG","MINI_DRAG_CANCEL","EDGE_DRAG","EDGE_DOCK","EDGE_BAR_DRAG","EDGE_BAR_DOCK","EDGE_DRAG_CANCEL").contains(op==null?"":op))return false;
+            if(!WindowControl.normalMotion(op)&&!java.util.Set.of("RESIZE","END_RESIZE","MOVE","RELEASE","DOCK","MINI","NORMAL","FULL","CLOSE","MINI_SIZE","MUTE","RESTORE_MINI","MINI_DRAG","MINI_DRAG_CANCEL","EDGE_DRAG","EDGE_DOCK","EDGE_BAR_DRAG","EDGE_BAR_DOCK","EDGE_DRAG_CANCEL").contains(op==null?"":op))return false;
             handler.post(()->enqueueControl(i));return true;
         }
     };
@@ -332,7 +332,10 @@ final class WindowEngine {
         IBinder lease;
         IBinder.DeathRecipient death;
         volatile Geometry.Placement placement;
-        Geometry.Placement normalPlacement;
+        Geometry.Placement normalPlacement,dragPlacement;
+        Geometry.NormalArea normalArea;
+        Geometry.Anchor normalAnchor;
+        int layoutId;
         volatile boolean transitioning,fullTransition,transitionHandle;
         volatile float radiusFactor=1,barAlpha=1,opacity=1;
         int displayW, displayH,displayRotation=-1;
@@ -464,7 +467,7 @@ final class WindowEngine {
                 throw new IllegalStateException("小窗后端预检未就绪");
             if ("GESTURE".equals(op)) { openGeneration++;cancelRecoveryOpen(null);cancelStart("gesture");trace.stop();gestureStart(new Intent(i).putExtra("generation",openGeneration));return; }
             if ("OPEN".equals(op)) { openGeneration++;cancelRecoveryOpen(null);cancelStart("open");trace.stop();open(new Intent(i).putExtra("generation",openGeneration),0); return; }
-            if ("CLOSE".equals(op)||"NORMAL".equals(op)||"MINI".equals(op)||"FULL".equals(op)||"RESIZE".equals(op)||"END_RESIZE".equals(op)||"RELEASE".equals(op)||"MOVE".equals(op)||"DOCK".equals(op)||"MINI_SIZE".equals(op)||"MUTE".equals(op)||"RESTORE_MINI".equals(op)||"MINI_DRAG".equals(op)||"MINI_DRAG_CANCEL".equals(op)||"EDGE_DRAG".equals(op)||"EDGE_DOCK".equals(op)||"EDGE_BAR_DRAG".equals(op)||"EDGE_BAR_DOCK".equals(op)||"EDGE_DRAG_CANCEL".equals(op)) {
+            if (WindowControl.normalMotion(op)||"CLOSE".equals(op)||"NORMAL".equals(op)||"MINI".equals(op)||"FULL".equals(op)||"RESIZE".equals(op)||"END_RESIZE".equals(op)||"RELEASE".equals(op)||"MOVE".equals(op)||"DOCK".equals(op)||"MINI_SIZE".equals(op)||"MUTE".equals(op)||"RESTORE_MINI".equals(op)||"MINI_DRAG".equals(op)||"MINI_DRAG_CANCEL".equals(op)||"EDGE_DRAG".equals(op)||"EDGE_DOCK".equals(op)||"EDGE_BAR_DRAG".equals(op)||"EDGE_BAR_DOCK".equals(op)||"EDGE_DRAG_CANCEL".equals(op)) {
                 control(i); return;
             }
             if ("RESTORE".equals(op)) {
@@ -1159,6 +1162,33 @@ final class WindowEngine {
         }}catch(Exception e){log.accept("LINKED_CANCEL_FAILED "+FrameworkAccess.reason(e));}
         log.accept("LINKED_CANCEL "+reason);
     }
+    boolean hasWindows(){return !sessions.isEmpty()&&!recovering;}
+    Session directTarget(Object task){
+        Session s=sessionFor(task);
+        return s==null||s.restoring||recovering||s.task==null?null:s;
+    }
+    Session recentsTarget(int taskId){
+        for(Session s:sessions)if(s.taskId==taskId)return directTarget(s.task);
+        return null;
+    }
+    void directStarted(Session target,Object startedTask,String source){
+        if(target==null||target.task!=startedTask||handler==null||lock==null)return;
+        // Run after native start bookkeeping and outside the caller's WM traversal.
+        handler.post(()->{
+            try{synchronized(lock){
+                if(directTarget(startedTask)!=target||!live(target)||!identity(startedTask,target)
+                    ||!a.bool(startedTask,"isAttached")||a.call(startedTask,"getParent")!=target.parent
+                    ||screenBlocked()||target.fullTransition&&!target.closing)return;
+                if(pendingStart!=null&&(pendingStart.from==target||pendingStart.target==target))cancelStart("direct-launch");
+                target.closing=false;target.fullTransition=true;target.dragPlacement=null;
+                target.entryControl=null;target.resizing=false;
+                if(target.cover!=null)endCover(target);
+                log.accept("DIRECT_LAUNCH_FULLSCREEN task="+target.taskId+" source="+source);
+            }
+                finishGroup(target,true,"直接启动还原全屏");
+            }catch(Exception|LinkageError error){log.accept("DIRECT_LAUNCH_FAILED "+FrameworkAccess.reason(error));}
+        });
+    }
     private Session sessionFor(Object task){
         if(task==null)return null;
         for(Session s:sessions)if(s.task==task)return s;
@@ -1373,6 +1403,16 @@ final class WindowEngine {
         }
         WindowControl.Route route=WindowControl.route(op,controlFacts(s));
         if(route==WindowControl.Route.IGNORE)return;
+        if(route==WindowControl.Route.NORMAL_DRAG){
+            synchronized(lock){
+                if(s!=active||s.screenSuspended||s.resizing||s.cover!=null
+                    ||s.normalArea==null||s.layoutId!=i.getIntExtra("layoutId",-1))return;
+                if(!moveNormal(s,op,i.getFloatExtra("x",Float.NaN),i.getFloatExtra("y",Float.NaN)))return;
+                s.placement=normalForIme(s);
+                renderFrame(s);
+            }
+            frameReport(op);return;
+        }
         if(route==WindowControl.Route.MUTE){
             if(audio==null||!audio.setMuted(s.uid,!audio.isMuted(s.uid)))note("MUTE_FAILED：应用静音暂不可用");
             else report("MUTE");
@@ -1396,6 +1436,7 @@ final class WindowEngine {
             }
             frameReport(op);return;
         }
+        s.dragPlacement=null;
         s.resizing="RESIZE".equals(op);
         s.animationRev++;s.transitioning=false;s.radiusFactor=1;
         if("CLOSE".equals(op))s.miniDragBase=null;
@@ -1408,6 +1449,8 @@ final class WindowEngine {
                 s.barAlpha=1;
                 float scale=i.getFloatExtra("scale",p.scale());
                 s.placement=WindowControl.resize(p,scale,s.defaultScale,s.landscape,s.displayW>s.displayH);
+                if(s.displayW>s.displayH&&s.normalArea!=null)
+                    s.placement=s.normalArea.move(s.placement,s.placement.x(),s.placement.y());
                 if("END_RESIZE".equals(op)){
                     String target=GestureMath.release(s.placement.scale(),s.defaultScale,s.landscape,s.displayW>s.displayH);
                     changeForm(s,target);
@@ -1635,6 +1678,7 @@ final class WindowEngine {
     }
     private void state(Session s,String target) throws Exception {
         if(s.entering)return;
+        s.dragPlacement=null;
         if("normal".equals(target)&&s!=active&&normalOccupied()
             &&(active.closing||active.fullTransition||active.entering||active.transitioning))return;
         if("normal".equals(target)&&s.decoration!=null)s.decoration.enableDim();
@@ -1871,7 +1915,7 @@ final class WindowEngine {
         if(!horizontal&&avoidCutout)a.call(display,"getStableRect",new Class<?>[]{Rect.class},safe);
         int types=avoidCutout?android.view.WindowInsets.Type.displayCutout():0;
         if(!horizontal)types|=android.view.WindowInsets.Type.systemBars();
-        else if(avoidCutout)types|=android.view.WindowInsets.Type.navigationBars();
+        else if(avoidCutout)types|=android.view.WindowInsets.Type.systemBars();
         if(types==0)return safe;
         Object state=a.call(a.call(display,"getInsetsStateController"),"getRawInsetsState");
         Insets insets=a.calculateInsets(state,bounds,types,true);
@@ -1911,19 +1955,40 @@ final class WindowEngine {
             int gutter=displayBounds.width()>displayBounds.height()?Geometry.handleSpace(safe.height(),density/160f):0;
             Geometry.Placement p = Geometry.place(s.logicalShort, s.logicalLong(), s.landscape,
                 safe.left, safe.top, safe.right, safe.bottom-gutter, margin);
-            s.defaultScale=p.scale();s.normalPlacement=p;
+            Geometry.NormalArea area=Geometry.normalArea(safe.left,safe.top,safe.right,safe.bottom,s.density,margin,
+                displayBounds.width()>displayBounds.height());
+            p=area.fit(p,s.normalAnchor);
+            if(!area.equals(s.normalArea)||s.displayRotation!=rotation||s.normalPlacement==null
+                ||s.normalPlacement.width()!=p.width()||s.normalPlacement.height()!=p.height()||s.defaultScale!=p.scale()){
+                s.layoutId++;s.dragPlacement=null;
+            }
+            s.normalArea=area;s.defaultScale=p.scale();s.normalPlacement=p;
             s.miniPlacement=Geometry.miniTopRight(p,p.scale(),mini.left,mini.top,mini.right,mini.bottom,margin,s.miniLarge);
             s.placement="mini".equals(s.frame)?s.miniPlacement:p;
             s.displayW=displayBounds.width();s.displayH=displayBounds.height();s.displayRotation=rotation;
             s.safeBounds=new Rect(safe);s.miniBounds=mini;s.placementMargin=margin;
     }
+    // Only the last finger-up commits an anchor. Input cancellation and rotation
+    // discard the preview without changing the home position or logical bounds.
+    static boolean moveNormal(Session s,String op,float x,float y){
+        if("NORMAL_CANCEL".equals(op)){s.dragPlacement=null;return true;}
+        if(!Float.isFinite(x)||!Float.isFinite(y)||s.normalPlacement==null||s.normalArea==null)return false;
+        Geometry.Placement next=s.normalArea.move(s.normalPlacement,x,y);
+        if("NORMAL_DROP".equals(op)){
+            s.normalAnchor=s.normalArea.anchor(next,s.normalAnchor);
+            s.normalPlacement=next;s.dragPlacement=null;
+        }else if("NORMAL_DRAG".equals(op))s.dragPlacement=next;
+        else return false;
+        return true;
+    }
     Geometry.Placement normalForIme(Session s)throws Exception{
-        Geometry.Placement normal=s.normalPlacement;
+        Geometry.Placement normal=s.dragPlacement==null?s.normalPlacement:s.dragPlacement;
         if(normal==null||s.displayW>s.displayH)return normal;
         Object display=a.call(s.task,"getDisplayContent");Rect bounds=(Rect)a.call(display,"getBounds");
         Object state=a.call(a.call(display,"getInsetsStateController"),"getRawInsetsState");
         Insets ime=a.calculateInsets(state,bounds,android.view.WindowInsets.Type.ime(),false);
-        return Geometry.avoidIme(normal,s.displayW,s.displayH,ime.bottom);
+        Geometry.Placement adjusted=Geometry.avoidIme(normal,s.displayW,s.displayH,ime.bottom);
+        return adjusted==normal||s.normalArea==null?adjusted:s.normalArea.move(adjusted,adjusted.x(),adjusted.y());
     }
     private void refresh(Session s) throws Exception {refresh(s,false);}
     private void refresh(Session s,boolean surfaceOnly) throws Exception {
@@ -2547,6 +2612,7 @@ final class WindowEngine {
     }
     private void beginRotation(Session s){
         if(s.prioritySuspended)return;
+        s.dragPlacement=null;s.layoutId++;
         try{
             if("normal".equals(s.frame)&&s.placement!=null&&s.cover==null)beginCover(s,s.placement,s.placement,false);
             if(s.rotationMask==null||!s.rotationMask.holding()){
@@ -2993,6 +3059,7 @@ final class WindowEngine {
         boolean wasBlocked=s.prioritySuspended;
         if(blocked&&!wasBlocked)s.priorityWasFocusable=a.bool(s.task,"isFocusable");
         s.prioritySuspended=blocked;s.priorityHideTask=hide;
+        if(blocked){s.dragPlacement=null;s.layoutId++;}
         // A permission Activity inside a mini needs native key focus, unlike an external installer.
         boolean focusable=blocked?!hide:s.priorityWasFocusable&&!s.parked&&"normal".equals(s.frame);
         if(a.bool(s.task,"isFocusable")!=focusable)
@@ -3024,6 +3091,7 @@ final class WindowEngine {
             ||context.getSystemService(KeyguardManager.class).isKeyguardLocked();
         if(s.screenSuspended==blocked)return;
         s.screenSuspended=blocked;
+        if(blocked){s.dragPlacement=null;s.layoutId++;}
         if(!blocked){
             a.call(root,"ensureActivitiesVisible");a.call(root,"resumeFocusedTasksTopActivities");
         }
@@ -3317,6 +3385,7 @@ final class WindowEngine {
             if(active!=null&&active.token.equals(selected.token))active=remainingMini(selected.token);
             for(Session s:group){
                 rememberOrientation(s);
+                if(foreground)s.endOnClose=false;
                 s.restoreForeground=foreground&&s==selected;s.restoring=true;s.animationRev++;
                 s.entering=false;s.transitioning=false;s.recoveryReason=why;s.backRequested=false;
                 if(s.task!=null&&a.bool(s.task,"isAttached")){
@@ -3417,7 +3486,7 @@ final class WindowEngine {
         if(s.prioritySuspended){result.putExtra("systemOverlay",true).putExtra("presented",false).putExtra("inputPending",false);return;}
         Geometry.Placement p=s.placement;
         result.putExtra("token",s.token).putExtra("package",s.pkg).putExtra("taskId",s.taskId)
-            .putExtra("displayW",s.displayW).putExtra("displayH",s.displayH)
+            .putExtra("displayW",s.displayW).putExtra("displayH",s.displayH).putExtra("layoutId",s.layoutId)
             .putExtra("frame",s.frame).putExtra("x",p.x()).putExtra("y",p.y())
             .putExtra("width",p.width()*p.scale()).putExtra("height",p.height()*p.scale())
             .putExtra("scale",p.scale()).putExtra("normalScale",s.defaultScale).putExtra("appLandscape",s.landscape).putExtra("logicalW",p.width()).putExtra("logicalH",p.height())

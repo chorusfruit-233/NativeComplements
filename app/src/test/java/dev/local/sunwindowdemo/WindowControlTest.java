@@ -99,4 +99,16 @@ public class WindowControlTest {
         assertEquals(normal.x(),pulled.x(),0);assertEquals(normal.y(),pulled.y(),0);
         assertEquals(.324f,pulled.scale(),.001f);
     }
+
+    @Test public void topMotionAppliesOnlyToStableNormalWindows(){
+        for(String op:new String[]{"NORMAL_DRAG","NORMAL_DROP","NORMAL_CANCEL"}){
+            assertTrue(WindowControl.normalMotion(op));
+            assertEquals(WindowControl.Route.NORMAL_DRAG,WindowControl.route(op,facts("normal",false,false,false,false,false)));
+            assertEquals(WindowControl.Route.IGNORE,WindowControl.route(op,facts("mini",false,false,false,false,false)));
+            assertEquals(WindowControl.Route.IGNORE,WindowControl.route(op,facts("normal",false,false,true,false,false)));
+            assertEquals(WindowControl.Route.IGNORE,WindowControl.route(op,facts("normal",false,true,false,false,false)));
+        }
+        assertFalse(WindowControl.normalMotion("MOVE"));
+        assertFalse(WindowControl.normalMotion(null));
+    }
 }

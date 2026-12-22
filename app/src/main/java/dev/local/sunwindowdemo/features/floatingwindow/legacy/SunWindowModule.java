@@ -273,11 +273,15 @@ public final class SunWindowModule extends XposedModule {
                     Object ticket=null;
                     int code=(Integer)chain.getArg(2);
                     Object shortcutTicket=null;
+                    WindowEngine.Session direct=null;
                     if(code>=0&&code<=3&&launchOrigin[0]!=null&&launchOrigin[1]!=null)try{
                         Object request=launchOrigin[0].get(chain.getThisObject());
                         shortcutTicket=engine.shortcutLaunchTicket(request==null?null:launchOrigin[1].get(request),sourceRecord.get(chain.getThisObject()));
                     }catch(Exception error){note("WINDOW_LAUNCH_OBSERVE_FAILED "+FrameworkAccess.reason(error));}
-                    if(code>=0&&code<=3){
+                    if(shortcutTicket==null&&(code==0||code==2||code==3))try{
+                        direct=DirectLaunch.selected(a,engine,chain.getThisObject());
+                    }catch(Exception error){note("DIRECT_LAUNCH_CHECK_FAILED "+FrameworkAccess.reason(error));}
+                    if(direct==null&&code>=0&&code<=3){
                         try{
                             android.content.Intent intent=(android.content.Intent)activityIntent.get(chain.getArg(0));
                             if(shortcutTicket==null)ticket=engine.activityStarting(sourceRecord.get(chain.getThisObject()),chain.getArg(0),lastStarted.get(chain.getThisObject()),intent==null?0:intent.getFlags(),realCallingUid.getInt(chain.getThisObject()));
@@ -286,6 +290,7 @@ public final class SunWindowModule extends XposedModule {
                     boolean success=false;
                     try{
                         Object result=chain.proceed();success=result!=null;
+                        if(success&&direct!=null)engine.directStarted(direct,result,"icon");
                         if(success&&shortcutTicket!=null)try{
                             Object started=lastStarted.get(chain.getThisObject());
                             // Reused singleTask starts can return an existing task while
@@ -297,6 +302,7 @@ public final class SunWindowModule extends XposedModule {
                         return result;
                     }finally{engine.activityStartResult(ticket,success);}
                 }));
+            DirectLaunch.install(this,handles,a,engine,starter,this::note);
             engine.preflightReady();
             note("HOOKS_READY count="+handles.size()+" version="+BuildConfig.VERSION_NAME+"; system scopes only");
         } catch (Throwable e) {
