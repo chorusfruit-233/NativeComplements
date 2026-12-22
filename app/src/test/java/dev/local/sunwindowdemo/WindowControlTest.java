@@ -37,19 +37,13 @@ public class WindowControlTest {
         }
         for(String op:new String[]{"CLOSE","FULL","MINI","NORMAL","MOVE","DOCK","RESIZE","END_RESIZE","RELEASE"})assertEquals(op,WindowControl.Route.GENERAL,WindowControl.route(op,mini));
     }
-    @Test public void slotChangesReplaceDestinationWithoutSwappingTheOtherWindow(){
-        assertEquals(WindowControl.SlotChange.EXPAND_PINNED,WindowControl.slot("normal",false,true));
-        assertEquals(WindowControl.SlotChange.MINIMIZE_ACTIVE,WindowControl.slot("mini",true,false));
-        assertEquals(WindowControl.SlotChange.KEEP,WindowControl.slot("normal",true,false));
-        assertEquals(WindowControl.SlotChange.KEEP,WindowControl.slot("mini",false,true));
-        assertEquals(WindowControl.SlotChange.KEEP,WindowControl.slot("mini",false,false));
-        assertEquals(WindowControl.Previous.KEEP,WindowControl.previous(false,true,false,"normal",true,false));
-        assertEquals(WindowControl.Previous.KEEP,WindowControl.previous(true,false,false,"normal",true,false));
-        assertEquals(WindowControl.Previous.KEEP,WindowControl.previous(true,true,true,"normal",true,false));
-        assertEquals(WindowControl.Previous.RETAIN_MINI,WindowControl.previous(true,true,false,"mini",false,true));
-        assertEquals(WindowControl.Previous.MINIMIZE,WindowControl.previous(true,true,false,"normal",true,false));
-        assertEquals(WindowControl.Previous.FINISH,WindowControl.previous(true,true,false,"normal",true,true));
-        assertEquals(WindowControl.Previous.FINISH,WindowControl.previous(true,true,false,"normal",false,false));
+    @Test public void previousWindowPolicyDoesNotEvictExistingMinis(){
+        assertEquals(WindowControl.Previous.KEEP,WindowControl.previous(false,true,false,"normal",true));
+        assertEquals(WindowControl.Previous.KEEP,WindowControl.previous(true,false,false,"normal",true));
+        assertEquals(WindowControl.Previous.KEEP,WindowControl.previous(true,true,true,"normal",true));
+        assertEquals(WindowControl.Previous.RETAIN_MINI,WindowControl.previous(true,true,false,"mini",false));
+        assertEquals(WindowControl.Previous.MINIMIZE,WindowControl.previous(true,true,false,"normal",true));
+        assertEquals(WindowControl.Previous.FINISH,WindowControl.previous(true,true,false,"normal",false));
     }
     @Test public void resizeAndMiniDragPreserveVisualCenterAndCancelRestoresExactBase(){
         Geometry.Placement p=new Geometry.Placement(1000,1600,.75f,100,200);
@@ -80,5 +74,29 @@ public class WindowControlTest {
         WindowControl.Dock edge=WindowControl.edgeMove(base.placement(),200,0,safe,true,1201);assertEquals(20,edge.placement().x(),0);assertEquals(100,edge.placement().y(),0);assertEquals(0,edge.hiddenSide());
         assertEquals(-1,WindowControl.edgeMove(base.placement(),-200,100,safe,true,1201).hiddenSide());
         assertEquals(Geometry.resizeMini(p,.75f,0,100,1201,2500,20,true),WindowControl.miniTarget(p,p,.75f,safe,true));
+    }
+
+    @Test public void newMinisUseFreeSpaceAndDoNotMoveExistingPeers(){
+        var safe=new WindowControl.Safe(0,0,900,500,10);
+        var anchor=new Geometry.Placement(400,600,.3f,770,10);
+        var peers=new java.util.ArrayList<Geometry.Placement>();
+        for(int n=0;n<4;n++){
+            var next=WindowControl.freeDock(anchor,safe,peers);
+            for(var p:peers)assertTrue(Math.abs(next.y()-p.y())>=190||Math.abs(next.x()-p.x())>=130);
+            assertTrue(next.y()>=10&&next.y()<=310);
+            peers.add(next);
+        }
+        assertEquals(anchor,peers.get(0));
+        assertEquals(4,peers.size());
+        var edge=WindowControl.freeEdge(anchor,safe,1,java.util.List.of(100f,204f));
+        assertEquals(770,edge.x(),0);assertEquals(308,edge.y()+90,.001f);
+    }
+    @Test public void landscapeResizeOfPortraitPageLeavesBottomSpaceAndCutoutClear(){
+        var normal=new Geometry.Placement(1080,2340,.36f,80,12);
+        var resized=WindowControl.resize(normal,.46f,.36f,false,true);
+        assertEquals(normal,resized);
+        var pulled=WindowControl.resize(normal,.10f,.36f,false,true);
+        assertEquals(normal.x(),pulled.x(),0);assertEquals(normal.y(),pulled.y(),0);
+        assertEquals(.324f,pulled.scale(),.001f);
     }
 }

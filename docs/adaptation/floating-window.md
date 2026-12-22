@@ -1,5 +1,15 @@
 # 小窗：Hook、系统适配边界与决策／执行现状
 
+## 0.10.0 / code145 · 横屏与多个迷你窗
+
+用户确认 144 的 TIM 竖屏通知小窗可用，横屏仍会退出。旧日志中的 SIGKILL 无法确定发送方。此次改动针对横屏窗口切换期间的配置差异，待在一加 6T 上复测。
+
+- TIM 仍使用原通知的 PendingIntent。仅在通知已分发且目标任务和顶层应用都匹配时保留全屏布局。横屏下对没有明确要求横屏的 TIM 页面，在配置副本上调用 `DisplayContent.computeScreenConfiguration(Configuration, int)`，用独立的 `DisplayFrames` 模拟自然竖屏系统栏。只向该任务的客户端投影竖屏尺寸、方向和系统栏，保留实时键盘与 Insets 序号。屏幕密度或尺寸不再匹配时释放投影。系统前台应用不跟随旋转。
+- 横放时给窗口底部留出手势空间。原生绘制和 SystemUI 触控都使用底边水平白条。旋转中丢弃旧尺寸触区，重算布局并中止过期拖动。旋转超时恢复和系统转场结束时一起提交位置、缩放、裁剪和透明度。下层全屏应用取得焦点时，只检查仍由模块管理的窗口置顶和透明标记。
+- 稳定普通窗不添加窗外关闭触区。开启「双击空白处关闭」后，[OutsideDoubleTap](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/OutsideDoubleTap.java>) 借用 SystemUI 原生输入监听，在同一任务、令牌和有效区域内识别两次短触。排除普通窗、白条、迷你窗、系统栏和键盘。两次点击均传给下层应用，识别成功还会关闭普通窗。原生监听不可用时保留单击透传。
+- 以任务和令牌区分多个迷你窗。每个关联任务组只展示一个页面，其他页面继续保留恢复记录。所有窗口共用原有的 8 条任务上限。新增任务先检查容量，避免写出无法恢复的记录。同包复用现有任务。展开迷你窗或新开普通窗时，按「新开小窗时自动最小化」处理原普通窗，其他迷你窗保留。
+- 消息继续携带首个 `pinnedFrame`，更多迷你窗放在 `additionalMinis` 中。SystemUI 按同一帧序号核对任务和令牌，移除过期触区。长侧滑、通知前台判断和「当前应用转小窗」按 `managedTaskIds` 跳过迷你窗及其关联任务，系统端再次核验手势目标是否仍然获得焦点。新迷你窗优先停在空位，同侧隐藏把手也会避让，空间不足时可能重叠。普通窗盖住迷你窗的部分优先交给普通窗。
+
 ## 0.10.0 / code144 · 通知打开 TIM 和 Gemini 长侧滑
 
 用户确认 143 从全屏长侧滑转换 TIM 后可正常保持小窗，从通知打开仍会退出。通知沿用原始 PendingIntent，系统按发送方令牌和实际启动任务识别接收方。143 只在转换已显示页面时采样布局，通知走淡入路径，遗漏了这一步。
@@ -193,7 +203,7 @@ Android 15 的 `ActivityThread` 在配置变化前用新旧窗口模式决定是
 
 [SystemUiHost] 用显示器0、原生 window context；入口宿主 type 2017（TYPE_STATUS_BAR_SUB_PANEL），[WindowControls] 拖柄／mini hit windows 使用 TYPE_APPLICATION_OVERLAY（2038）。`WindowManager.LayoutParams.setTrustedOverlay()` 必须存在，失败抛初始化异常；**不降级成不受信任覆盖层**，也不是系统告警窗口永远置顶。
 
-控制触区优先单 root：反射 `ViewTreeObserver.OnComputeInternalInsetsListener`、`InternalInsetsInfo.setTouchableInsets(int)`、`touchableRegion`、`TOUCHABLE_INSETS_REGION`、`addOnComputeInternalInsetsListener`。这是 View 回调注册，不是 Xposed Hook。内容区域穿透；普通窗内容／可见拖柄从 mini Region 扣除，保留已捕获触摸流。预检／建窗失败回退旧六窗；回退重叠只保留最大未遮挡矩形，全盖禁触，不能表达所有不连通剩余区域。`dispatchTouchEvent=false` 不能把已命中的 WMS 事件重新投给下面的窗口。
+控制触区优先单 root：反射 `ViewTreeObserver.OnComputeInternalInsetsListener`、`InternalInsetsInfo.setTouchableInsets(int)`、`touchableRegion`、`TOUCHABLE_INSETS_REGION`、`addOnComputeInternalInsetsListener`。这是 View 回调注册，不是 Xposed Hook。内容区域穿透；普通窗内容／可见拖柄从 mini Region 扣除，保留已捕获触摸流。预检／建窗失败回退到独立的内容触区和白条触区；回退重叠只保留最大未遮挡矩形，全盖禁触，不能表达所有不连通剩余区域。`dispatchTouchEvent=false` 不能把已命中的 WMS 事件重新投给下面的窗口。
 
 ### 6.3 Pixel Launcher
 

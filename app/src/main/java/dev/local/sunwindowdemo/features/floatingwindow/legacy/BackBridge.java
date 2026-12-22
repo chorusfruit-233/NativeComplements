@@ -328,7 +328,7 @@ public final class BackBridge extends XposedModule {
         if(!step.tryAdmit())return false;
         // Ordinary Back never needs a task/WM/Keyguard Binder query on its input path.
         if(context.getSystemService(KeyguardManager.class).isKeyguardLocked())return false;
-        ActivityManager.RunningTaskInfo task=context.getSystemService(ActivityManager.class).getRunningTasks(1).stream().findFirst().orElse(null);
+        ActivityManager.RunningTaskInfo task=SystemUiHost.foregroundTask(context);
         if(task==null||task.topActivity==null)return false;
         String pkg=task.topActivity.getPackageName();
         if(!Wire.allowedPackage(pkg)||pkg.equals(Wire.PKG)||pkg.equals(PACKAGE)||dev.local.sunwindowdemo.core.LauncherHosts.isLauncher(pkg))return false;

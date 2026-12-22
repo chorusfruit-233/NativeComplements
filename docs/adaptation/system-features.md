@@ -1,5 +1,9 @@
 # 系统功能接入与适配边界（非小窗主体）
 
+## 0.10.0 / code145 · 一加 6T（fajita）
+
+2026-12-22 UTC 复核[官方构建列表](https://download.lineageos.org/devices/fajita/builds)，最新仍为 LineageOS 22.2 / 20261215，Android 15，API 35。官方 OTA 的 SHA-256 与本地归档一致。对照[目标清单](<../../tests/target/lineage-fajita-20261215.json>)核对六个系统组件、475 个精确成员和 36 + 26 条方法指令流。新增显示方向配置、独立 DisplayFrames、模拟系统栏布局和 Insets 序号的检查。未增加系统作用域。完整版 449 项、独立小窗版 444 项单元测试通过，无跳过。[小窗改动](<floating-window.md>)及[真机验收](<../../DEVICE_ACCEPTANCE.md>)分开记录。
+
 ## 0.10.0 / code144 · 一加 6T（fajita）
 
 2026-12-22 UTC 核对[官方构建列表](https://download.lineageos.org/devices/fajita/builds)，最新列出的仍为 LineageOS 22.2 / 20261215。以同一 OTA 复核六个系统组件，[目标清单](<../../tests/target/lineage-fajita-20261215.json>) 共 467 个精确成员、36 个原生方法与 23 个补充方法的指令检查。本轮增加顶层页面、根页面与显示器 Insets 状态的核对。镜像内 SystemUI 与草稿各通过 126 个成员及关键路径检查。TIM 4050 安装包的配置回调检查通过。

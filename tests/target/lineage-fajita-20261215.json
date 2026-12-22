@@ -64,6 +64,9 @@
       "Landroid/app/Instrumentation;": "Ljava/lang/Object;",
       "Landroid/view/WindowManager$LayoutParams;": "Landroid/view/ViewGroup$LayoutParams;",
       "Landroid/app/ConfigurationController;": "Ljava/lang/Object;"
+    },
+    "services": {
+      "Lcom/android/server/wm/DisplayFrames;": "Ljava/lang/Object;"
     }
   },
   "checks": [
@@ -362,6 +365,70 @@
       "descriptor": "()Z",
       "kind": "methods",
       "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayContent;",
+      "name": "computeScreenConfiguration",
+      "descriptor": "(Landroid/content/res/Configuration;I)Landroid/view/DisplayInfo;",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayContent;",
+      "name": "updateDisplayFrames",
+      "descriptor": "(Lcom/android/server/wm/DisplayFrames;III)Z",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayFrames;",
+      "name": "<init>",
+      "descriptor": "()V",
+      "kind": "methods",
+      "access_flags": 65536
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayFrames;",
+      "name": "mInsetsState",
+      "kind": "fields",
+      "access_flags": 17,
+      "descriptor": "Landroid/view/InsetsState;"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayPolicy;",
+      "name": "simulateLayoutDisplay",
+      "descriptor": "(Lcom/android/server/wm/DisplayFrames;)V",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/view/InsetsState;",
+      "name": "getSeq",
+      "descriptor": "()I",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/view/InsetsState;",
+      "name": "setSeq",
+      "descriptor": "(I)V",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/WindowConfiguration;",
+      "name": "setBounds",
+      "descriptor": "(Landroid/graphics/Rect;)V",
+      "kind": "methods",
+      "access_flags": 1
     }
   ],
   "window_probes": [
@@ -525,6 +592,27 @@
       "name": "getRawInsetsState",
       "descriptor": "()Landroid/view/InsetsState;",
       "instruction_sha256": "3c9ad0f8684aa6f8dc69bbeba09cd9b82ec0bc5c3f8dca23e6324f7b461aa112"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayContent;",
+      "name": "computeScreenConfiguration",
+      "descriptor": "(Landroid/content/res/Configuration;I)Landroid/view/DisplayInfo;",
+      "instruction_sha256": "372ea230a369d2be97c3f8a32f3ff64b626efefdcb6e4cd68cfcd2b770c29555"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayContent;",
+      "name": "updateDisplayFrames",
+      "descriptor": "(Lcom/android/server/wm/DisplayFrames;III)Z",
+      "instruction_sha256": "8dc89dbeaef3936716ac57732aae78526986a5db5965c34e7d6bacfff8087899"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/DisplayPolicy;",
+      "name": "simulateLayoutDisplay",
+      "descriptor": "(Lcom/android/server/wm/DisplayFrames;)V",
+      "instruction_sha256": "d635949d9a97174dfc85b692cac2e394b76b1f87b0dd33f610fd4f8300843e4d"
     }
   ]
 }

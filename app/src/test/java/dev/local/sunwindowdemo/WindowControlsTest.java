@@ -41,7 +41,7 @@ public class WindowControlsTest {
         try {
             controls.update(frame(1,"mini",false,false));
             FrameLayout root=ReflectionHelpers.getField(controls,"controlsRoot");
-            assertNotNull(root);assertEquals(6,root.getChildCount());layout(root);
+            assertNotNull(root);assertEquals(2,root.getChildCount());layout(root);
             Region region=new Region();controls.fillTouchRegion(region);
             assertTrue(region.toString()+" child="+root.getChildAt(0).getLeft()+","+root.getChildAt(0).getTop()
                 +","+root.getChildAt(0).getRight()+","+root.getChildAt(0).getBottom(),region.contains(150,250));
@@ -58,5 +58,57 @@ public class WindowControlsTest {
             assertSame(root,ReflectionHelpers.getField(controls,"controlsRoot"));
             controls.hide();assertNull(ReflectionHelpers.getField(controls,"controlsRoot"));
         } finally {controls.hide();activity.pause().stop().destroy();}
+    }
+
+    @Test @Config(sdk=35,qualifiers="w900dp-h400dp-land-mdpi")
+    public void landscapeHandleIsBelowWindowWithNoBlankInputOverlay(){
+        var activity=Robolectric.buildActivity(Activity.class).setup();
+        Context context=new ContextWrapper(activity.get()){
+            @Override public Context createWindowContext(int type,Bundle options){return this;}
+        };
+        WindowControls controls=new WindowControls(context),mini=new WindowControls(context);
+        try{
+            controls.update(frame(1,"normal",false,false).putExtra("y",30f));
+            FrameLayout root=ReflectionHelpers.getField(controls,"controlsRoot");
+            layout(root);
+            assertTrue(ReflectionHelpers.<Boolean>getField(controls,"landscape"));
+            assertEquals(2,root.getChildCount());
+            View handle=root.getChildAt(1);
+            assertEquals(330,handle.getTop());assertTrue(handle.getWidth()>handle.getHeight());
+            Region region=new Region();controls.fillTouchRegion(region);
+            assertTrue(region.contains(200,348));assertFalse(region.contains(310,160));assertFalse(region.contains(30,180));
+            mini.update(frame(1,"mini",false,false).putExtra("taskId",20).putExtra("x",550f).putExtra("y",35f));
+            var area=controls.outsideArea(java.util.List.of(mini));
+            assertTrue(area.outside(400,200));assertFalse(area.outside(200,100));assertFalse(area.outside(600,100));
+            assertEquals(area,controls.outsideArea(java.util.List.of(mini)));
+            controls.imeTop(180);assertFalse(controls.outsideArea(java.util.List.of(mini)).outside(400,200));
+        }finally{mini.hide();controls.hide();activity.pause().stop().destroy();}
+    }
+    @Test public void outsideRequiresTwoCompletedNearbyTapsInSameArea(){
+        var tap=new OutsideDoubleTap();
+        var blocked=new Region(100,100,300,300);
+        var screen=new android.graphics.Rect(0,25,900,400);
+        var area=new OutsideDoubleTap.Area("one",1,screen,blocked,8,60);
+        tap.update(area);
+        assertNull(tap.sample(0,50,100,true,1,2,100,100));
+        assertNull(tap.sample(1,51,102,true,1,2,100,132));
+        tap.update(new OutsideDoubleTap.Area("one",1,screen,new Region(blocked),8,60));
+        assertNull(tap.sample(0,52,103,true,1,2,207,207));
+        assertEquals(area,tap.sample(1,51,104,true,1,2,207,235));
+        for(int action:new int[]{MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_POINTER_DOWN}){
+            assertNull(tap.sample(0,50,100,true,1,2,270,270));
+            assertNull(tap.sample(action,80,100,true,1,2,270,280));
+            assertNull(tap.sample(1,50,100,true,1,2,270,290));
+        }
+        for(int x:new int[]{50,150,50,450}){
+            assertNull(tap.sample(0,x,100,true,1,2,300+x,300+x));
+            assertNull(tap.sample(1,x,100,true,1,2,300+x,325+x));
+        }
+        tap.update(new OutsideDoubleTap.Area("two",1,screen,blocked,8,60));
+        assertNull(tap.sample(0,450,100,true,1,2,850,850));
+        assertNull(tap.sample(1,450,100,true,1,2,850,880));
+        tap.update(null);
+        assertNull(tap.sample(0,450,100,true,1,2,945,945));
+        assertNull(tap.sample(1,450,100,true,1,2,945,960));
     }
 }

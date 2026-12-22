@@ -65,6 +65,11 @@ final class Geometry {
         return new Placement(p.width(),p.height(),p.scale(),side<0?left-p.width()*p.scale()-gap:right+gap,p.y());
     }
     private static float clamp(float v,float low,float high){return Math.max(low,Math.min(v,Math.max(low,high)));}
+    // Leave room below the content for a 48dp pull from the middle of the handle.
+    // The mini/edge area and the unscaled task bounds must not inherit this gutter.
+    static int handleSpace(int safeHeight,float density){
+        return Math.min(safeHeight/4,Math.round(68*density));
+    }
     static int defaultLongSide(int logicalShort){return Math.round(logicalShort*(16f/9f));}
     static Placement place(int logicalShort, boolean appLandscape,
             int left, int top, int right, int bottom, int margin) {
@@ -85,7 +90,7 @@ final class Geometry {
         if (availableW <= 0 || availableH <= 0) throw new IllegalArgumentException("safe area");
         float fit=Math.min((float)availableW/w,(float)availableH/h);
         scale=displayPortrait?Math.min(scale,fit):fit;
-        // Leave room for the rightward +10% handle feedback on a landscape canvas.
+        // Leave room for the downward +10% handle feedback on a landscape canvas.
         if(!displayPortrait&&appLandscape)scale*=.90f;
         if (!Float.isFinite(scale) || scale <= 0) throw new IllegalArgumentException("scale");
         return new Placement(w, h, scale,

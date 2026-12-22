@@ -17,7 +17,7 @@ public final class GeometryChecks {
             check(Math.abs(cameraOnly.height()*cameraOnly.scale()-1176*(app?.90f:1))<.01f,"only landscape canvas reserves feedback space");
             check(Math.abs(cameraOnly.y()-(1200-cameraOnly.height()*cameraOnly.scale())/2)<.01f,"canvas stays vertically centered");
             if(app){
-                float feedback=GestureMath.horizontalScale(cameraOnly.scale(),1000,48,Math.min(2662f/cameraOnly.width(),1192f/cameraOnly.height()));
+                float feedback=GestureMath.landscapeScale(cameraOnly.scale(),1000,48,Math.min(2662f/cameraOnly.width(),1192f/cameraOnly.height()));
                 check(feedback>cameraOnly.scale(),"rightward gesture visibly enlarges");
                 check(600+cameraOnly.height()*feedback/2<=1200,"centered rightward feedback fits display");
             }

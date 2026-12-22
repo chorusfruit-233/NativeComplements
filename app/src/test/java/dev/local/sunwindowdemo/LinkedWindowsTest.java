@@ -1,6 +1,7 @@
 package dev.local.sunwindowdemo;
 
 import android.content.res.Configuration;
+import android.content.Intent;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.util.AtomicFile;
@@ -99,36 +100,37 @@ public class LinkedWindowsTest {
     @Test public void routesEachSlotByTaskAndTokenAndKeepsOtherRecoveryRecord()throws Throwable{
         Object normal=create(97,1),mini=create(98,1);
         set(mini,"token",Wire.token());set(mini,"frame","mini");save(normal);save(mini);
-        set(engine,"active",normal);set(engine,"pinned",mini);
+        set(engine,"active",normal);
         android.content.Intent request=new android.content.Intent().putExtra("taskId",98).putExtra("token",(String)get(mini,"token"));
         assertSame(mini,call("controlled",new Class<?>[]{android.content.Intent.class},request));
         request.putExtra("token",token);assertNull(call("controlled",new Class<?>[]{android.content.Intent.class},request));
         android.content.Intent report=new android.content.Intent();call("fillVisibleFrames",new Class<?>[]{android.content.Intent.class},report);
         assertTrue(report.getBooleanExtra("normalOccupied",false));
+        assertArrayEquals(new int[]{97,98},report.getIntArrayExtra("managedTaskIds"));
         assertEquals(98,report.getParcelableExtra("pinnedFrame",android.content.Intent.class).getIntExtra("taskId",-1));
         call("forget",new Class<?>[]{session},normal);
         assertEquals(98,get(read().get(0),"taskId"));assertTrue(engine.owns(get(mini,"task")));
     }
-    @Test public void minimizingReplacesMiniWithoutExpandingDisplacedTask()throws Throwable{
+    @Test public void minimizingRetainsOtherMinis()throws Throwable{
         Object normal=create(97,1),mini=create(98,1);
         set(mini,"token",Wire.token());set(mini,"frame","mini");save(normal);save(mini);
-        set(engine,"active",normal);set(engine,"pinned",mini);
-        assertSame(mini,call("occupySlot",new Class<?>[]{session,String.class},normal,"mini"));
-        assertSame(normal,get(engine,"active"));assertNull(get(engine,"pinned"));
+        set(engine,"active",normal);
+        assertNull(call("occupySlot",new Class<?>[]{session,String.class},normal,"mini"));
+        assertSame(normal,get(engine,"active"));
         assertEquals("mini",get(mini,"frame"));assertEquals(2,read().size());
     }
     @Test public void expandingReplacesNormalWithoutMinimizingDisplacedTask()throws Throwable{
         Object normal=create(97,1),mini=create(98,1);
         set(normal,"frame","normal");set(mini,"frame","mini");
-        set(engine,"active",normal);set(engine,"pinned",mini);
+        set(engine,"active",normal);
         assertSame(normal,call("occupySlot",new Class<?>[]{session,String.class},mini,"normal"));
-        assertSame(mini,get(engine,"active"));assertNull(get(engine,"pinned"));
+        assertSame(mini,get(engine,"active"));
         assertEquals("normal",get(normal,"frame"));
     }
     @Test public void emptyDestinationKeepsOnlyTheRequestedWindow()throws Throwable{
         Object mini=create(97,1);set(mini,"frame","mini");set(engine,"active",mini);
         assertNull(call("occupySlot",new Class<?>[]{session,String.class},mini,"normal"));
-        assertSame(mini,get(engine,"active"));assertNull(get(engine,"pinned"));
+        assertSame(mini,get(engine,"active"));
         assertNull(call("occupySlot",new Class<?>[]{session,String.class},mini,"mini"));
     }
     @Test public void entryKeepsTouchGuardAndRetainsFinalResizeCommit()throws Throwable{
@@ -266,5 +268,47 @@ public class LinkedWindowsTest {
             assertEquals(Wire.PROTOCOL,message.getIntExtra("protocol",0));
             assertArrayEquals(new int[0],message.getIntArrayExtra("hiddenTaskIds"));
         }
+    }
+
+    @Test public void threeMinisSurviveSwitchingAndClosingIndependentGroups()throws Throwable{
+        Object main=create(97,1);save(main);set(engine,"active",main);
+        Object[] mini={create(98,1),create(99,1),create(100,1)};
+        for(Object peer:mini){set(peer,"frame","mini");set(peer,"token",Wire.token());save(peer);}
+        Intent report=new Intent().putExtra("state","active").putExtra("sequence",0L);
+        call("fillVisibleFrames",new Class<?>[]{Intent.class},report);
+        assertTrue(report.getBooleanExtra("normalOccupied",false));
+        assertArrayEquals(new int[]{97,98,99,100},report.getIntArrayExtra("managedTaskIds"));
+        Intent control=new Intent().putExtra("taskId",99).putExtra("token",(String)get(mini[1],"token"));
+        assertSame(mini[1],call("controlled",new Class<?>[]{Intent.class},control));
+        assertNull(call("controlled",new Class<?>[]{Intent.class},control.putExtra("taskId",98)));
+        assertEquals(java.util.Set.of(98,99,100),SystemUiHost.miniFrames(report,97).keySet());
+        assertEquals(java.util.Set.of(98,100),SystemUiHost.miniFrames(report,99).keySet());
+        assertTrue(SystemUiHost.miniFrames(new Intent(report).putExtra("sequence",1L),97).isEmpty());
+        assertSame(main,call("occupySlot",new Class<?>[]{session,String.class},mini[1],"normal"));
+        set(main,"frame","mini");set(mini[1],"frame","normal");
+        call("forget",new Class<?>[]{session},mini[0]);
+        report=new Intent().putExtra("state","active").putExtra("sequence",0L);
+        call("fillVisibleFrames",new Class<?>[]{Intent.class},report);
+        assertEquals(java.util.Set.of(97,100),SystemUiHost.miniFrames(report,99).keySet());
+        set(main,"parked",true);
+        assertSame(mini[2],call("remainingMini",new Class<?>[]{String.class},get(mini[1],"token")));
+        assertEquals(3,read().size());
+    }
+
+    @Test public void journalStaysRecoverableAtCapacity()throws Throwable{
+        for(int i=1;i<=8;i++)save(create(i,1));
+        try{save(create(9,1));fail("ninth record");}catch(IOException expected){assertEquals(8,read().size());}
+        assertEquals(8,((List<?>)get(engine,"sessions")).size());
+    }
+
+    @Test public void foregroundSelectionPassesAllMiniAndParkedTasksBeforeAdmittingLongBack(){
+        var tasks=new java.util.ArrayList<android.app.ActivityManager.RunningTaskInfo>();
+        for(int id:new int[]{10,21,36,44,65}){
+            var task=new android.app.ActivityManager.RunningTaskInfo();
+            task.taskId=id;tasks.add(task);
+        }
+        assertSame(tasks.get(0),SystemUiHost.firstUnmanagedTask(tasks,new int[0]));
+        assertSame(tasks.get(3),SystemUiHost.firstUnmanagedTask(tasks,new int[]{36,10,21,65}));
+        assertNull(SystemUiHost.firstUnmanagedTask(tasks,new int[]{44,10,21,36,65}));
     }
 }

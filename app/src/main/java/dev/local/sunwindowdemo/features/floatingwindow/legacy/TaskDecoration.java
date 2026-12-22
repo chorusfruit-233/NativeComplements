@@ -113,15 +113,15 @@ final class TaskDecoration {
         if(bar==null)bar=layer(parent,"SunWindow-handle");
         if(color!=EDGE_BAR_COLOR){color=EDGE_BAR_COLOR;tx(t,"setColor",new Class<?>[]{SurfaceControl.class,float[].class},bar,
             new float[]{((color>>16)&255)/255f,((color>>8)&255)/255f,(color&255)/255f});}
-        MotionStyle.Bar b=MotionStyle.bar(p.scale());
+        MotionStyle.Bar b=MotionStyle.bar(p.scale(),landscape);
         float length=b.length()*density,thickness=b.thickness()*density,gap=b.margin()*density;
         Rect pb=parentBounds;
-        float x=landscape?p.x()+p.width()*p.scale()+gap:p.x()+(p.width()*p.scale()-length)/2;
-        float y=landscape?p.y()+(p.height()*p.scale()-length)/2:p.y()+p.height()*p.scale()+gap;
+        float x=p.x()+(p.width()*p.scale()-length)/2;
+        float y=p.y()+p.height()*p.scale()+gap;
         tx(t,"setRelativeLayer",new Class<?>[]{SurfaceControl.class,SurfaceControl.class,int.class},bar,surface,1);
         tx(t,"setPosition",new Class<?>[]{SurfaceControl.class,float.class,float.class},bar,x-pb.left,y-pb.top);
         tx(t,"setWindowCrop",new Class<?>[]{SurfaceControl.class,int.class,int.class},bar,
-            Math.max(1,Math.round(landscape?thickness:length)),Math.max(1,Math.round(landscape?length:thickness)));
+            Math.max(1,Math.round(length)),Math.max(1,Math.round(thickness)));
         tx(t,"setCornerRadius",new Class<?>[]{SurfaceControl.class,float.class},bar,thickness/2);
         tx(t,"setAlpha",new Class<?>[]{SurfaceControl.class,float.class},bar,Math.max(0,Math.min(1,alpha)));
         tx(t,"show",new Class<?>[]{SurfaceControl.class},bar);

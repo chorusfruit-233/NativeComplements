@@ -42,12 +42,12 @@ public final class WindowPolicyChecks {
         require(WindowPolicy.steadyMiniTransition(true,false,6,true,true,false,false));
         for(int blocker=0;blocker<7;blocker++)require(!WindowPolicy.steadyMiniTransition(
             blocker!=0,blocker==1,blocker==2?1:6,blocker!=3,blocker!=4,blocker==5,blocker==6));
-        require(WindowPolicy.mayRestoreNormalFocus(1,false,1));
-        require(!WindowPolicy.mayRestoreNormalFocus(2011,false,1)); // IME
-        require(!WindowPolicy.mayRestoreNormalFocus(2040,false,1)); // notification shade
-        require(!WindowPolicy.mayRestoreNormalFocus(1,true,1)); // modal permission/dialog
-        require(!WindowPolicy.mayRestoreNormalFocus(1,false,2)); // PiP
-        require(!WindowPolicy.mayRestoreNormalFocus(1,false,5)); // other floating task
+        require(WindowPolicy.mayRepairNormalLayer(1,false,1));
+        require(!WindowPolicy.mayRepairNormalLayer(2011,false,1)); // IME
+        require(!WindowPolicy.mayRepairNormalLayer(2040,false,1)); // notification shade
+        require(!WindowPolicy.mayRepairNormalLayer(1,true,1)); // modal permission/dialog
+        require(!WindowPolicy.mayRepairNormalLayer(1,false,2)); // PiP
+        require(!WindowPolicy.mayRepairNormalLayer(1,false,5)); // other floating task
         Object owned=new Object();
         require(WindowPolicy.sameLiveTask(owned,owned,10,10,0,0));
         require(!WindowPolicy.sameLiveTask(new Object(),owned,10,10,0,0));
@@ -62,13 +62,13 @@ public final class WindowPolicyChecks {
         require(!WindowPolicy.coveredFullscreen(null,floating,covered,display,display)); // Home or nothing beneath
         require(!WindowPolicy.coveredFullscreen(covered,floating,covered,display,new Object()));
         require(!WindowPolicy.coveredFullscreen(covered,floating,covered,null,null));
-        // Background touch gate behind a normal window: entry (capped at max), then grace, never without a shown normal window.
-        require(WindowPolicy.backgroundTouchGuard(true,true,false,0,0,5000,3000)); // first input update before any frame
-        require(WindowPolicy.backgroundTouchGuard(true,true,true,1000,0,3999,3000));
-        require(!WindowPolicy.backgroundTouchGuard(true,true,true,1000,0,4000,3000)); // stuck entry fails open
-        require(WindowPolicy.backgroundTouchGuard(true,false,false,0,1250,1249,3000)); // grace while overlays reappear
-        require(!WindowPolicy.backgroundTouchGuard(true,false,false,0,1250,1250,3000));
-        require(!WindowPolicy.backgroundTouchGuard(false,true,true,1000,9999,1001,3000)); // mini/closing/parked: native touch
+        // Background touch gate behind a normal window: entry (capped at max), no grace period, never without a shown normal window.
+        require(WindowPolicy.backgroundTouchGuard(true,true,false,0,5000,3000)); // first input update before any frame
+        require(WindowPolicy.backgroundTouchGuard(true,true,true,1000,3999,3000));
+        require(!WindowPolicy.backgroundTouchGuard(true,true,true,1000,4000,3000)); // stuck entry fails open
+        require(!WindowPolicy.backgroundTouchGuard(true,false,false,0,1249,3000)); // stable window passes through immediately
+        require(!WindowPolicy.backgroundTouchGuard(true,false,false,0,1250,3000));
+        require(!WindowPolicy.backgroundTouchGuard(false,true,true,1000,1001,3000)); // mini/closing/parked: native touch
         // A replacement receives a fresh cap; repeated frames cannot extend the same owner's cap.
         Object guardA=new Object(),guardB=new Object();
         require(WindowPolicy.startsTouchGuard(guardA,null,true,false));
@@ -78,9 +78,9 @@ public final class WindowPolicyChecks {
         require(WindowPolicy.startsTouchGuard(guardA,guardA,true,false));
         long guardSince=1000;
         if(WindowPolicy.startsTouchGuard(guardB,guardA,true,true))guardSince=4001;
-        require(WindowPolicy.backgroundTouchGuard(true,true,true,guardSince,0,4001,3000));
-        require(WindowPolicy.backgroundTouchGuard(true,true,true,guardSince,0,7000,3000));
-        require(!WindowPolicy.backgroundTouchGuard(true,true,true,guardSince,0,7001,3000));
+        require(WindowPolicy.backgroundTouchGuard(true,true,true,guardSince,4001,3000));
+        require(WindowPolicy.backgroundTouchGuard(true,true,true,guardSince,7000,3000));
+        require(!WindowPolicy.backgroundTouchGuard(true,true,true,guardSince,7001,3000));
         require(WindowPolicy.sameWindowCaller(10229,10229,10229,"sample.app","sample.app"));
         require(WindowPolicy.sameWindowCaller(10229,-1,10229,"sample.app","sample.app"));
         require(!WindowPolicy.sameWindowCaller(10229,1000,10229,"sample.app","sample.app"));

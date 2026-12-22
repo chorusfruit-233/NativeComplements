@@ -12,18 +12,15 @@ final class WindowPolicy {
         return fullscreen!=null&&fullscreen!=focused&&fullscreen==target
             &&beforeDisplay!=null&&beforeDisplay==targetDisplay;
     }
-    /** Background touch gate behind a normal window: during its entry/transition (capped), then a short grace
-     * while SystemUI re-shows the outside-dismiss overlays. Times share one monotonic clock. */
+    /** Gate only an active transition. Release immediately when the page is ready. */
     static boolean startsTouchGuard(Object owner,Object previous,boolean guarded,boolean reported){
         return guarded&&(!reported||owner!=previous);
     }
-    static boolean backgroundTouchGuard(boolean shown,boolean entering,boolean reported,long since,long graceUntil,long now,long max){
-        if(!shown)return false;
-        if(entering)return now-(reported?since:now)<max;
-        return now<graceUntil;
+    static boolean backgroundTouchGuard(boolean shown,boolean entering,boolean reported,long since,long now,long max){
+        return shown&&entering&&(!reported||now-since<max);
     }
-    static boolean autoMini(boolean enabled,boolean different,boolean sameToken,String previousForm,boolean validMini){
-        return enabled&&different&&!sameToken&&"normal".equals(previousForm)&&!validMini;
+    static boolean autoMini(boolean enabled,boolean different,boolean sameToken,String previousForm){
+        return enabled&&different&&!sameToken&&"normal".equals(previousForm);
     }
     static boolean entryBusy(boolean animating,int relativeRotation){return animating||relativeRotation!=0;}
     static boolean morphEntry(boolean delegated,boolean focused,boolean visible,int mode){return !delegated&&focused&&visible&&mode==1;}
@@ -31,10 +28,11 @@ final class WindowPolicy {
         String first=report==null?"":report.split("\n",2)[0];
         if(first.contains("等待当前任务转场")||first.contains("桌面转场尚未结束"))return "系统转场尚未结束，请稍后重试";
         if(first.contains("默认窗已被占用"))return "请先关闭当前默认小窗";
+        if(first.contains("任务已达上限"))return "小窗任务已达上限，请先关闭一个窗口";
         if(first.contains("先解锁"))return "请先解锁屏幕";
         return "小窗操作未完成，请稍后重试";
     }
-    static boolean mayRestoreNormalFocus(int type,boolean dimmed,int mode){
+    static boolean mayRepairNormalLayer(int type,boolean dimmed,int mode){
         // Standard full-screen app windows may change underneath a normal window.
         // System/IME overlays, modal dialogs, PiP and other freeform windows win.
         return type>=1&&type<=99&&!dimmed&&mode==1;

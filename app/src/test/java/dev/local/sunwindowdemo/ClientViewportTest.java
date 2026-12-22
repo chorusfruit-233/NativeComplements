@@ -2,6 +2,7 @@ package dev.local.sunwindowdemo;
 
 import android.content.Intent;
 import android.content.res.Configuration;
+import com.android.server.wm.DisplayFrames;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.view.WindowInsets;
@@ -54,6 +55,23 @@ public class ClientViewportTest {
     public static final class Display {
         final Rect frame=new Rect(SCREEN);
         int rotation;
+        Configuration natural;
+        Object projected;
+        public void computeScreenConfiguration(Configuration out,int rotation){
+            assertEquals(0,rotation);assertNotSame(config,out);out.setTo(natural);
+        }
+        public boolean updateDisplayFrames(DisplayFrames frames,int rotation,int width,int height){
+            assertEquals(0,rotation);assertEquals(SCREEN,new Rect(0,0,width,height));return true;
+        }
+        public Display getDisplayPolicy(){return this;}
+        public void simulateLayoutDisplay(DisplayFrames frames)throws Exception{
+            // Robolectric supplies the actual SDK DisplayFrames and InsetsState.
+            var field=frames.getClass().getDeclaredField("mInsetsState");
+            field.setAccessible(true);
+            Object state=field.get(frames);
+            state.getClass().getMethod("set",state.getClass(),int.class)
+                .invoke(state,projected,WindowInsets.Type.systemBars());
+        }
         Configuration config;
         public Rect getBounds(){return frame;}
         public int getRotation(){return rotation;}
@@ -65,6 +83,7 @@ public class ClientViewportTest {
         public Insets calculateInsets(Rect bounds,Rect frame,int types,boolean ignore){return Insets.NONE;}
     }
     public record Activity(String packageName,Task task) {
+        public int getRequestedOrientation(){return 1;}
         public Configuration getConfiguration(){return task.page;}
         public Window findMainWindow(boolean starting){assertFalse(starting);return task.window;}
         static Activity top;
@@ -415,6 +434,66 @@ public class ClientViewportTest {
         assertFalse(shouldNotify(task.display.config,projected));
         assertEquals(1,mode(projected));
         assertEquals(APP,access.call(access.field(projected,"windowConfiguration"),"getAppBounds"));
+    }
+
+    @Test public void landscapeTimNotificationKeepsNaturalPortraitAndLiveKeyboardOnBothSides()throws Exception{
+        for(int rotation:new int[]{1,3}){
+            var s=convert();
+            Task task=(Task)s.task;
+            task.window=null;
+            Display display=task.display;
+            Rect wide=new Rect(0,0,2340,1080);
+            display.natural=new Configuration(task.page);
+            display.projected=task.bars;
+            display.frame.set(wide);display.rotation=rotation;
+            display.config=config(1,wide);display.config.orientation=Configuration.ORIENTATION_LANDSCAPE;
+            task.page=new Configuration();
+            s.fullscreenLayout=null;s.landscape=true;
+            synchronized(lock){
+                engine.captureFullscreenLayout(s,notification());
+                assertNotNull(s.fullscreenLayout);
+                assertFalse(s.landscape);
+                access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
+            }
+            assertEquals(1080,s.placement.width());assertEquals(2340,s.placement.height());
+            assertTrue(s.placement.y()+s.placement.height()*s.placement.scale()+48*450/160f<=1080);
+            assertEquals(Configuration.ORIENTATION_LANDSCAPE,display.config.orientation);
+            assertEquals(wide,display.frame);
+            Configuration raw=config(5,SCREEN);
+            Object wc=access.field(raw,"windowConfiguration");
+            access.call(wc,"setMaxBounds",new Class<?>[]{Rect.class},wide);
+            access.call(wc,"setDisplayRotation",new Class<?>[]{int.class},rotation);
+            var owner=engine.activityViewport(Activity.token);
+            Configuration client=policy.configuration(raw,owner);
+            assertEquals(1,mode(client));assertEquals(SCREEN,maxBounds(client));
+            assertEquals(0,access.integer(access.field(client,"windowConfiguration"),"getDisplayRotation"));
+            assertFalse(shouldNotify(display.natural,client));
+            assertEquals(5,mode(raw));assertEquals(wide,maxBounds(raw));
+            Object physical=insets();
+            access.call(physical,"setDisplayFrame",new Class<?>[]{Rect.class},wide);
+            if(android.os.Build.VERSION.SDK_INT>=36)access.call(physical,"setSeq",new Class<?>[]{int.class},42);
+            Rect keyboard=new Rect(0,630,2340,1080);
+            source(physical,10,WindowInsets.Type.ime(),keyboard);
+            Object result=engine.ownerInsets(owner,physical);
+            assertEquals(SCREEN,access.call(result,"getDisplayFrame"));
+            if(android.os.Build.VERSION.SDK_INT>=36)assertEquals(42,access.integer(result,"getSeq"));
+            assertEquals(new Rect(0,0,1080,79),frame(result,7));
+            assertEquals(new Rect(0,2272,1080,2340),frame(result,8));
+            assertNull(frame(result,9));assertNotEquals(keyboard,frame(result,10));
+            assertEquals(wide,access.call(physical,"getDisplayFrame"));assertEquals(keyboard,frame(physical,10));
+            assertTrue(s.fullscreenLayout.matches(wide,4-rotation,450,false));
+            assertFalse(s.fullscreenLayout.matches(wide,rotation,420,false));
+            assertTrue(s.fullscreenLayout.matches(SCREEN,0,450,false));
+        }
+    }
+
+    @Test public void portraitNotificationKeepsViewportWhenPhoneTurnsButNotOnAnotherDisplaySize()throws Exception{
+        var s=convert();
+        assertFalse(s.fullscreenLayout.matches(new Rect(0,0,2340,1080),1,450,false));
+        engine.captureFullscreenLayout(s,notification());
+        assertTrue(s.fullscreenLayout.matches(new Rect(0,0,2340,1080),1,450,false));
+        assertFalse(s.fullscreenLayout.matches(new Rect(0,0,2000,1080),1,450,false));
+        assertFalse(s.fullscreenLayout.matches(new Rect(0,0,2340,1080),1,450,true));
     }
 
     @Test public void notificationRejectsMismatchedDisplayOrUnrelatedActivity()throws Exception{

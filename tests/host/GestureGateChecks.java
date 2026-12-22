@@ -51,6 +51,13 @@ public final class GestureGateChecks {
         check(g.update(1200,2670,RECTS,new int[]{450,2200,750,2400,900,100,1150,300},()->true),"dual-window handles and corners accepted");
         check(event(g,0,20,2620,24),"corners stay protected when both windows exist");
         check(event(g,1,20,2620,24),"dual-window corner release");
+        int[] many=new int[32];
+        for(int i=0;i<8;i++){
+            many[4*i]=20;many[4*i+1]=300*i;many[4*i+2]=80;many[4*i+3]=300*i+120;
+        }
+        check(g.update(1200,2670,RECTS,many,()->true),"eight visible controls");
+        check(event(g,0,45,2140,25)&&event(g,1,45,2140,25),"last mini handle remains protected");
+        check(!g.update(1200,2670,RECTS,java.util.Arrays.copyOf(many,36),()->true),"oversized list rejected");
         System.out.println("PASS: corner/handle stream ownership, central navigation, cancellation, device/display isolation, bounds and defensive copies");
     }
 }

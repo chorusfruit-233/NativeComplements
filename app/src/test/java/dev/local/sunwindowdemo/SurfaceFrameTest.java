@@ -126,6 +126,8 @@ public class SurfaceFrameTest {
         assertEquals(new Rect(0,0,1200,2600),transaction.crops.get(dim));
         assertTrue(decoration.update(task,parent,placement,1,true,.5f,false));
         assertEquals(.2f,transaction.alpha.get(dim),0);
+        Rect handle=transaction.crops.get(bar);
+        assertTrue(handle.width()>handle.height());
         assertTrue(decoration.update(task,parent,placement,1,false,0,false));
         assertFalse(transaction.shown.contains(bar));assertFalse(transaction.shown.contains(dim));
         decoration.update(task,parent,placement,1,false,1,false);

@@ -136,6 +136,11 @@ def verify_window_probes(probes, streams):
         assert method["name"] == ("getRootActivity" if name == "isRootOfTask" else name)
         assert method["descriptor"] == descriptor + "Lcom/android/server/wm/ActivityRecord;"
     assert fields["getRawInsetsState"] == ["mState"]
+    if "computeScreenConfiguration" in calls:
+        portrait = calls["computeScreenConfiguration"]
+        assert portrait.index("setMaxBounds") < portrait.index("setBounds") < portrait.index("computeScreenAppConfiguration")
+        assert calls["updateDisplayFrames"][-1] == "update"
+        assert calls["simulateLayoutDisplay"][-2:] == ["createSimulatedSource", "addSource"]
     assert calls["scheduleConfigurationChanged"][-1] == "scheduleTransactionItem"
     assert calls["dispatchConfiguration"][-1] == "scheduleClientTransactionItem"
     assert calls["applyTransform"][-4:] == ["setMatrix", "setWindowCrop", "setCornerRadius", "applyTransaction"]

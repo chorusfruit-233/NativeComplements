@@ -19,10 +19,12 @@ public class WindowBackendConflictTest {
         var display=app.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(0);
         SystemUiHost host=constructor.newInstance(app.createDisplayContext(display));
         ReflectionHelpers.setField(host,"controls",new WindowControls(host));
-        ReflectionHelpers.setField(host,"miniControls",new WindowControls(host));
+        java.util.Map<Integer,WindowControls> minis=ReflectionHelpers.getField(host,"minis");
+        minis.put(8,new WindowControls(host));minis.put(9,new WindowControls(host));
         ReflectionHelpers.setField(host,"backendReady",true);
         var receive=SystemUiHost.class.getDeclaredMethod("receiveFrame",Intent.class);receive.setAccessible(true);
         receive.invoke(host,new Intent().putExtra("state","conflict").putExtra("ownershipConflict",true));
+        assertTrue(minis.isEmpty());
         assertFalse(ReflectionHelpers.getField(host,"backendReady"));
         assertTrue(ReflectionHelpers.getField(host,"systemFocus"));
         assertTrue(ReflectionHelpers.getField(host,"keyboard"));

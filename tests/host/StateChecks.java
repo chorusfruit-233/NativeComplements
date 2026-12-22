@@ -3,14 +3,14 @@ public final class StateChecks {
     static void eq(String expected,String got){if(!expected.equals(got))throw new AssertionError(expected+" != "+got);}
     public static void main(String[] args){
         for(float density:new float[]{1,2,4}){
-            eq("normal",GestureMath.horizontalRelease(47*density,48*density));
-            eq("full",GestureMath.horizontalRelease(48*density,48*density));
-            eq("mini",GestureMath.horizontalRelease(-48*density,48*density));
-            eq("normal",GestureMath.horizontalRelease(0,48*density));
+            eq("normal",GestureMath.landscapeRelease(47*density,48*density));
+            eq("full",GestureMath.landscapeRelease(48*density,48*density));
+            eq("mini",GestureMath.landscapeRelease(-48*density,48*density));
+            eq("normal",GestureMath.landscapeRelease(0,48*density));
         }
-        if(Math.abs(GestureMath.horizontalScale(.8f,48,48,1)-.88f)>.0001f)throw new AssertionError("horizontal growth");
-        if(Math.abs(GestureMath.horizontalScale(.8f,-48,48,1)-.72f)>.0001f)throw new AssertionError("horizontal shrink");
-        if(GestureMath.horizontalScale(.8f,480,48,.81f)>.81001f)throw new AssertionError("safe fit ceiling");
+        if(Math.abs(GestureMath.landscapeScale(.8f,48,48,1)-.88f)>.0001f)throw new AssertionError("horizontal growth");
+        if(Math.abs(GestureMath.landscapeScale(.8f,-48,48,1)-.72f)>.0001f)throw new AssertionError("horizontal shrink");
+        if(GestureMath.landscapeScale(.8f,480,48,.81f)>.81001f)throw new AssertionError("safe fit ceiling");
         eq("normal",GestureMath.release(.75f,.75f,false,false));
         eq("mini",GestureMath.release(.59f,.75f,false,false));
         eq("full",GestureMath.release(.87f,.75f,false,false));

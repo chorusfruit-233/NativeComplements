@@ -20,6 +20,10 @@ final class MotionStyle {
             target.x()+target.width()*(target.scale()-scale)/2,
             target.y()+target.height()*(target.scale()-scale)/2),alpha);
     }
+    static Bar bar(float scale,boolean landscape){
+        // A portrait page on a landscape phone can be less than 0.4x.
+        return bar(landscape ? Math.max(.65f,scale) : scale);
+    }
     static Bar bar(float scale){
         if(!Float.isFinite(scale)||scale<=0)throw new IllegalArgumentException("scale");
         return new Bar(114*scale,4.8f*scale,16*scale);

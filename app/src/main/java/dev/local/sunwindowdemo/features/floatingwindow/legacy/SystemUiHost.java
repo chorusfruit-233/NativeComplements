@@ -1,6 +1,7 @@
 package dev.local.sunwindowdemo;
 
 
+import android.app.ActivityManager;
 import android.app.KeyguardManager;
 import android.content.*;
 import android.content.res.Configuration;
@@ -100,9 +101,22 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
     private android.window.OnBackInvokedDispatcher openWaitDispatcher;
     private final android.window.OnBackInvokedCallback openWaitBack=this::cancelOpenWait;
     private void syncControlsOcclusion(){
-        if(controls!=null&&miniControls!=null)miniControls.normalOcclusion(controls.contentOcclusion());
+        if(controls==null)return;
+        android.graphics.Region blocked=controls.contentOcclusion();
+        for(WindowControls mini:minis.values())mini.normalOcclusion(blocked);
     }
-    void controlsChanged(){main.post(()->{syncControlsOcclusion();publish(false);});}
+    private boolean controlsPosted;
+    void controlsChanged(){
+        if(controlsPosted||cleaned)return;
+        controlsPosted=true;
+        main.post(()->{controlsPosted=false;if(!cleaned){syncControlsOcclusion();publish(false);}});
+    }
+    private final OutsideDoubleTap outsideTap=new OutsideDoubleTap();
+    private OutsideDoubleTap.Area outsideArea(){
+        return !cleaned&&normalOccupied&&controls!=null&&config!=null&&config.enabled()&&config.doubleClose()
+            &&!screenshotVisible&&!systemFocus&&panel==null&&openWait==null&&fan==null
+            ?controls.outsideArea(minis.values()):null;
+    }
     private int publishedWidth,publishedHeight;
     private final CornerGesture cornerGesture=new CornerGesture();
     private volatile CornerGesture.Area cornerArea;
@@ -112,6 +126,14 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
         int stage=cornerGesture.event(event.getActionMasked(),event.getX(),event.getY(),
             event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)&&event.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER,
             event.getPointerCount(),Display.DEFAULT_DISPLAY,event.getDeviceId(),event.getDownTime(),event.getEventTime(),area);
+        // A double tap is an optional observation. It must never claim an app's stream.
+        OutsideDoubleTap.Area hit=outsideTap.sample(event.getActionMasked(),event.getRawX(),event.getRawY(),
+            stage==CornerGesture.PASS&&event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+                &&event.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER,
+            event.getPointerCount(),event.getDeviceId(),event.getDownTime(),event.getEventTime());
+        if(hit!=null)main.post(()->{
+            if(hit.equals(outsideArea()))Wire.control(this,"CLOSE",hit.token(),hit.task(),0,0,0);
+        });
         if(stage==CornerGesture.PASS)return false;
         if(stage==CornerGesture.CLAIM){
             try{pilfer.run();}catch(RuntimeException failed){cornerGesture.abandon();main.post(this::hideFan);throw failed;}
@@ -142,7 +164,7 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
     }
     private boolean publishedEnabled;
     private boolean publishedDrop,publishedImmersive;
-    private int activeTask=-1,pinnedTask=-1,publishedHidden=-2;
+    private int activeTask=-1,publishedHidden=-2;
     private final java.util.concurrent.atomic.AtomicBoolean backPending=new java.util.concurrent.atomic.AtomicBoolean();
     private final android.os.Binder dropChannel=new android.os.Binder(){
         @Override protected boolean onTransact(int code,android.os.Parcel data,android.os.Parcel reply,int flags) throws android.os.RemoteException {
@@ -214,10 +236,49 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
         swipeHint.setText(stage==2?"松手进入小窗":"继续长滑进入小窗");
 
     }
-    private WindowControls controls,miniControls;
-    private void hideControls(){if(controls!=null)controls.hide();if(miniControls!=null)miniControls.hide();}
+    private WindowControls controls;
+    private final java.util.Map<Integer,WindowControls> minis=new java.util.LinkedHashMap<>();
+    private long controlsSequence=-1;
+    private void hideControls(){
+        outsideTap.update(null);
+        if(controls!=null)controls.hide();
+        for(WindowControls mini:minis.values())mini.hide();
+        minis.clear();
+    }
+    static java.util.Map<Integer,Intent> miniFrames(Intent frame,int primary){
+        java.util.Map<Integer,Intent> result=new java.util.LinkedHashMap<>();
+        if(!"active".equals(frame.getStringExtra("state")))return result;
+        ArrayList<Intent> list=frame.getParcelableArrayListExtra("additionalMinis",Intent.class);
+        ArrayList<Intent> all=new ArrayList<>();
+        all.add(frame.getParcelableExtra("pinnedFrame",Intent.class));
+        if(list!=null)all.addAll(list);
+        for(Intent mini:all){
+            if(mini==null||mini.getIntExtra("protocol",0)!=Wire.PROTOCOL||!"mini".equals(mini.getStringExtra("frame"))
+                ||mini.getLongExtra("sequence",-1)!=frame.getLongExtra("sequence",-1))continue;
+            int id=mini.getIntExtra("taskId",-1);
+            if(id>=0&&id!=primary&&Wire.validToken(mini.getStringExtra("token")))result.putIfAbsent(id,mini);
+        }
+        return result;
+    }
+    private void updateMinis(Intent frame){
+        java.util.Map<Integer,Intent> desired=miniFrames(frame,activeTask);
+        minis.entrySet().removeIf(entry->{
+            if(desired.containsKey(entry.getKey()))return false;
+            entry.getValue().hide();return true;
+        });
+        android.graphics.Region blocked=controls.contentOcclusion();
+        for(var entry:desired.entrySet()){
+            WindowControls mini=minis.computeIfAbsent(entry.getKey(),id->new WindowControls(this));
+            mini.imeTop(suggestionImeTop);mini.systemOverlay(screenshotVisible||systemFocus);
+            mini.normalOcclusion(blocked);mini.update(entry.getValue());
+        }
+    }
+    // Native Back input can run off the UI thread. Publish a complete immutable
+    // snapshot including parked parents, independently of the overlay view map.
+    private static final int[] NO_TASKS=new int[0];
+    private volatile int[] managedTaskIds=NO_TASKS;
     private boolean normalOccupied;
-    private boolean dropAvailable(){return "idle".equals(backendState)||"recovery".equals(backendState)||"active".equals(backendState)&&!normalOccupied;}
+    private boolean dropAvailable(){return "idle".equals(backendState)||"recovery".equals(backendState)||"active".equals(backendState)&&!normalOccupied&&managedTaskIds.length<WindowEngine.MAX_LINKED_TASKS;}
     private volatile HostExtras extras;
     private WindowQuickHost quick;
     private View menuContent;
@@ -235,32 +296,47 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
         if(getSentFromUid()!=1000||i.getIntExtra("protocol",0)!=Wire.PROTOCOL)return;
         Wire.acceptBackend(i);receiveFrame(i);
     }};
+    private long environmentSequence=-1;
+    private void updateEnvironment(Intent i,long sequence){
+        environmentSequence=sequence;
+        foreground=i.getStringExtra("foreground");keyboard=i.getBooleanExtra("imeVisible",false);systemFocus=i.getBooleanExtra("systemOverlay",false);
+        systemOverlayTitle=i.getStringExtra("systemOverlayTitle");
+        suggestionImeTop=i.getIntExtra("imeTop",Integer.MAX_VALUE);
+        updateOverlayPriority();controls.imeTop(suggestionImeTop);for(WindowControls mini:minis.values())mini.imeTop(suggestionImeTop);refresh();
+        if(i.hasExtra("immersive"))immersive=i.getBooleanExtra("immersive",false);
+    }
     private void receiveFrame(Intent i){
         if(cleaned||controls==null)return;
+        long sequence=i.getLongExtra("sequence",-1);
+        // Conflict replies have no sequence. Motion frames omit environment,
+        // so a late status may still be the most recent environment sample.
+        if(sequence>=0&&sequence<=controlsSequence){
+            if(i.hasExtra("foreground")&&sequence>environmentSequence)updateEnvironment(i,sequence);
+            return;
+        }
         backendState=i.getStringExtra("state");
         backendReady=!"conflict".equals(backendState)&&!i.getBooleanExtra("ownershipConflict",false);
-        normalOccupied=i.getBooleanExtra("normalOccupied",true);
         if(!backendReady){
+            managedTaskIds=NO_TASKS;
             cancelOpenWait();hideFan();hidePanel();hideControls();removeHot();
             // No owner environment is available: fail closed for shared overlays and edge admission.
             foreground="";systemFocus=true;keyboard=true;updateOverlayPriority();publish(false);return;
         }
         updateOpenWait(i);
-        if(i.hasExtra("foreground")){foreground=i.getStringExtra("foreground");keyboard=i.getBooleanExtra("imeVisible",false);systemFocus=i.getBooleanExtra("systemOverlay",false);
-            systemOverlayTitle=i.getStringExtra("systemOverlayTitle");
-            suggestionImeTop=i.getIntExtra("imeTop",Integer.MAX_VALUE);
-            updateOverlayPriority();controls.imeTop(suggestionImeTop);miniControls.imeTop(suggestionImeTop);refresh();}
-        if(i.hasExtra("immersive"))immersive=i.getBooleanExtra("immersive",false);
+        if(i.hasExtra("foreground"))updateEnvironment(i,sequence);
+        controlsSequence=sequence;
+        int[] ids=i.getIntArrayExtra("managedTaskIds");
+        managedTaskIds=ids!=null&&ids.length<=WindowEngine.MAX_LINKED_TASKS?ids.clone():NO_TASKS;
+        normalOccupied=i.getBooleanExtra("normalOccupied",true);
         activeTask="active".equals(backendState)?i.getIntExtra("taskId",-1):-1;
-        Intent pinnedFrame="active".equals(backendState)?i.getParcelableExtra("pinnedFrame",Intent.class):null;
-        pinnedTask=pinnedFrame==null?-1:pinnedFrame.getIntExtra("taskId",-1);
-        publish(false);
-        try{if(!config.enabled()||!getSystemService(android.os.PowerManager.class).isInteractive()||getSystemService(KeyguardManager.class).isKeyguardLocked())hideControls();else {controls.update(i);
-            Intent mini=i.getParcelableExtra("pinnedFrame",Intent.class);
-            syncControlsOcclusion();
-            if(mini==null)miniControls.hide();else miniControls.update(mini);
-            syncControlsOcclusion();
-        }}catch(RuntimeException e){hideControls();android.util.Log.e("NativeComplements","overlay controls failed",e);}
+        if(!config.enabled()||!getSystemService(android.os.PowerManager.class).isInteractive()||getSystemService(KeyguardManager.class).isKeyguardLocked()){
+            hideControls();publish(false);return;
+        }
+        try{
+            controls.update(i);
+            updateMinis(i);
+            publish(false);
+}catch(RuntimeException e){hideControls();android.util.Log.e("NativeComplements","overlay controls failed",e);}
         if(i.getStringExtra("event")!=null&&(i.getStringExtra("event").endsWith("FAILED")||"BLOCKED".equals(i.getStringExtra("event"))))Toast.makeText(this,WindowPolicy.failureMessage(i.getStringExtra("report")),Toast.LENGTH_SHORT).show();
     }
     private List<AppCatalog.App> all=List.of();
@@ -286,7 +362,7 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
         cleaned=false;connected=true;live=this;
         Config.hostPreferences=getSharedPreferences(Config.HOST_PREFERENCES,Context.MODE_PRIVATE);
         config=new Config(this);wm=getSystemService(WindowManager.class);
-        controls=new WindowControls(this);miniControls=new WindowControls(this);
+        controls=new WindowControls(this);
         extras=ProductFeatures.hostExtras(this);
         extras.startCompanions();
         quick=new WindowQuickHost(this,()->{hidePanel();hideFan();},()->{hidePanel();hideFan();floatCurrent(0,true);});
@@ -327,7 +403,7 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
         }
         if(extras!=null)extras.environment(foreground,systemFocus,systemOverlayTitle,keyboard,screenshotVisible,panel!=null,openWait!=null,suggestionImeTop);
         if(controls!=null)controls.systemOverlay(screenshotVisible||systemFocus);
-        if(miniControls!=null)miniControls.systemOverlay(screenshotVisible||systemFocus);
+        for(WindowControls mini:minis.values())mini.systemOverlay(screenshotVisible||systemFocus);
         if(extras!=null)extras.edgeEnvironment(screenshotVisible||systemFocus,keyboard);
     }
     private boolean allowed() {
@@ -398,9 +474,13 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
         cornerArea=enabled&&count==8&&BackBridge.cornerReady
             ?new CornerGesture.Area(cornerBounds.width(),cornerBounds.height(),dp(config.heat()),dp(config.distance()),ViewConfiguration.getLongPressTimeout()):null;
         int[] handles=controls==null?new int[0]:controls.protectedRects();
-        int[] miniHandles=miniControls==null?new int[0]:miniControls.protectedRects();
-        int primaryLength=handles.length;handles=java.util.Arrays.copyOf(handles,primaryLength+miniHandles.length);
-        System.arraycopy(miniHandles,0,handles,primaryLength,miniHandles.length);
+        outsideTap.update(outsideArea());
+        for(WindowControls mini:minis.values()){
+            int[] extra=mini.protectedRects();
+            if(extra.length==0)continue;
+            int offset=handles.length;handles=java.util.Arrays.copyOf(handles,offset+extra.length);
+            System.arraycopy(extra,0,handles,offset,extra.length);
+        }
         rects=java.util.Arrays.copyOf(rects,count);
         if(extras!=null){
             int[] protectedAreas=java.util.Arrays.copyOf(rects,count+handles.length);
@@ -528,18 +608,23 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
         return ready()&&config.enabled()&&config.notificationWindow()&&backendReady&&!"recovery".equals(backendState)
             &&getSystemService(android.os.PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
+    static ActivityManager.RunningTaskInfo firstUnmanagedTask(List<ActivityManager.RunningTaskInfo> tasks,int[] managed){
+        outer:for(var task:tasks){
+            for(int id:managed)if(task.taskId==id)continue outer;
+            return task;
+        }
+        return null;
+    }
+    static ActivityManager.RunningTaskInfo foregroundTask(Context context){
+        SystemUiHost host=live;
+        int[] ids=host==null?NO_TASKS:host.managedTaskIds;
+        var tasks=context.getSystemService(ActivityManager.class).getRunningTasks(1+ids.length);
+        return firstUnmanagedTask(tasks,ids);
+    }
     String notificationForegroundPackage(){
         try{
-            // A normal window and a mini window can both sit above the fullscreen app.
-            var tasks=getSystemService(android.app.ActivityManager.class).getRunningTasks(3);
-            if(tasks.isEmpty())return null;
-            // Skip both floating window tasks to get the real fullscreen foreground app
-            for(var task:tasks){
-                if(task.topActivity==null)continue;
-                if(task.taskId>0&&(task.taskId==activeTask||task.taskId==pinnedTask))continue; // Skip floating windows
-                return task.topActivity.getPackageName();
-            }
-            return null;
+            var task=foregroundTask(this);
+            return task==null||task.topActivity==null?null:task.topActivity.getPackageName();
         }catch(RuntimeException unavailable){return null;}
     }
     void openNotification(android.service.notification.StatusBarNotification notice,android.app.PendingIntent pending,Intent fill){
@@ -573,15 +658,15 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
             Toast.makeText(this,"请先启用小窗控制，并留出默认小窗位置",Toast.LENGTH_SHORT).show();return;
         }
         try{
-            var tasks=getSystemService(android.app.ActivityManager.class).getRunningTasks(1);
-            if(tasks.isEmpty()||tasks.get(0).topActivity==null)return;
-            var task=tasks.get(0);String pkg=task.topActivity.getPackageName();
+            var task=foregroundTask(this);
+            if(task==null||task.topActivity==null)return;
+            String pkg=task.topActivity.getPackageName();
             if(Wire.PKG.equals(pkg)&&attempt<20){main.postDelayed(()->floatCurrent(attempt+1,quiet),32);return;}
             if(android.app.ActivityManager.RunningTaskInfo.class.getField("displayId").getInt(task)!=0||Wire.PKG.equals(pkg)
                 ||"com.android.systemui".equals(pkg)||BackBridge.PACKAGE.equals(pkg)||dev.local.sunwindowdemo.core.LauncherHosts.isLauncher(pkg)||!Wire.allowedPackage(pkg)){
                 if(!quiet)Toast.makeText(this,"请先打开要转换的小窗应用",Toast.LENGTH_SHORT).show();return;
             }
-            if(activeTask>0&&task.taskId==activeTask){if(!quiet)Toast.makeText(this,"当前应用已经是小窗",Toast.LENGTH_SHORT).show();return;}
+            if(activeTask>0&&(task.taskId==activeTask||minis.containsKey(task.taskId))){if(!quiet)Toast.makeText(this,"当前应用已经是小窗",Toast.LENGTH_SHORT).show();return;}
             cancelOpenWait();Wire.send(this,"GESTURE",pkg,task.taskId,Wire.token(),false);
         }catch(Exception error){Toast.makeText(this,"当前应用转换失败，请稍后重试",Toast.LENGTH_SHORT).show();}
     }
@@ -598,5 +683,5 @@ public final class SystemUiHost extends ContextWrapper implements ComponentCallb
     }
     @Override public void onConfigurationChanged(Configuration c){cancelOpenWait();hideFan();hidePanel();removeHot();refresh();Wire.send(this,"STATUS");}
     @Override public void onLowMemory(){}
-    private void cleanup(){if(cleaned)return;dev.local.sunwindowdemo.features.iconlayers.IconAssets.removeOnReload(iconsReloaded);cancelOpenWait();if(extras!=null)extras.closeBarrage();if(quick!=null){quick.close();quick=null;}if(extras!=null)extras.close();settingsWorker.shutdownNow();try{getApplicationContext().unregisterComponentCallbacks(this);}catch(RuntimeException ignored){}for(BroadcastReceiver receiver:new BroadcastReceiver[]{settingsReceiver,queryReceiver,backendReceiver,screenReceiver,packageReceiver})try{unregisterReceiver(receiver);}catch(RuntimeException ignored){}if(controls!=null){controls.close();}if(miniControls!=null)miniControls.close();Wire.listen(null);cleaned=true;connected=false;if(live==this)live=null;main.removeCallbacksAndMessages(null);hideFan();hidePanel();removeHot();publish(true);if(config!=null)config.prefs.unregisterOnSharedPreferenceChangeListener(prefListener);}
+    private void cleanup(){if(cleaned)return;dev.local.sunwindowdemo.features.iconlayers.IconAssets.removeOnReload(iconsReloaded);cancelOpenWait();if(extras!=null)extras.closeBarrage();if(quick!=null){quick.close();quick=null;}if(extras!=null)extras.close();settingsWorker.shutdownNow();try{getApplicationContext().unregisterComponentCallbacks(this);}catch(RuntimeException ignored){}for(BroadcastReceiver receiver:new BroadcastReceiver[]{settingsReceiver,queryReceiver,backendReceiver,screenReceiver,packageReceiver})try{unregisterReceiver(receiver);}catch(RuntimeException ignored){}if(controls!=null){controls.close();}for(WindowControls mini:minis.values())mini.close();minis.clear();outsideTap.update(null);Wire.listen(null);cleaned=true;connected=false;if(live==this)live=null;main.removeCallbacksAndMessages(null);hideFan();hidePanel();removeHot();publish(true);if(config!=null)config.prefs.unregisterOnSharedPreferenceChangeListener(prefListener);}
 }

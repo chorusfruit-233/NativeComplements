@@ -63,12 +63,11 @@ public class WindowBehaviorTest {
         Field f=TaskDecoration.class.getDeclaredField("dim");f.setAccessible(true);assertNull(f.get(from));assertSame(dim,f.get(to));
     }
     @Test public void newDefaultOnlyMinimizesADifferentGroupWhenMiniSlotIsEmpty(){
-        assertTrue(WindowPolicy.autoMini(true,true,false,"normal",false));
-        assertFalse(WindowPolicy.autoMini(false,true,false,"normal",false));
-        assertFalse(WindowPolicy.autoMini(true,false,false,"normal",false));
-        assertFalse(WindowPolicy.autoMini(true,true,true,"normal",false));
-        assertFalse(WindowPolicy.autoMini(true,true,false,"normal",true));
-        assertFalse(WindowPolicy.autoMini(true,true,false,"mini",false));
+        assertTrue(WindowPolicy.autoMini(true,true,false,"normal"));
+        assertFalse(WindowPolicy.autoMini(false,true,false,"normal"));
+        assertFalse(WindowPolicy.autoMini(true,false,false,"normal"));
+        assertFalse(WindowPolicy.autoMini(true,true,true,"normal"));
+        assertFalse(WindowPolicy.autoMini(true,true,false,"mini"));
     }
     @Test public void disabledAutoMiniUsesReplacementButSameTokenIsUntouched()throws Exception{
         WindowEngine engine=new WindowEngine(null,message->{});
@@ -101,11 +100,11 @@ public class WindowBehaviorTest {
         assertFalse(WindowPolicy.nativeForeground(null,task,"target","target",0,0,display,display,1,false));
     }
     @Test public void backgroundStaysUntouchableWhileANormalWindowEnters(){
-        assertTrue("Gate applies before the first frame reports",WindowPolicy.backgroundTouchGuard(true,true,false,0,0,5000,3000));
-        assertFalse("A stuck entry fails open after the cap",WindowPolicy.backgroundTouchGuard(true,true,true,1000,0,4000,3000));
-        assertTrue("Grace covers the overlay redraw",WindowPolicy.backgroundTouchGuard(true,false,false,0,1250,1249,3000));
-        assertFalse(WindowPolicy.backgroundTouchGuard(true,false,false,0,1250,1250,3000));
-        assertFalse("Mini and closing windows keep native background touch",WindowPolicy.backgroundTouchGuard(false,true,true,1000,9999,1001,3000));
+        assertTrue("Gate applies before the first frame reports",WindowPolicy.backgroundTouchGuard(true,true,false,0,5000,3000));
+        assertFalse("A stuck entry fails open after the cap",WindowPolicy.backgroundTouchGuard(true,true,true,1000,4000,3000));
+        assertFalse("Stable windows immediately release the underlying app",WindowPolicy.backgroundTouchGuard(true,false,false,0,1249,3000));
+        assertFalse(WindowPolicy.backgroundTouchGuard(true,false,false,0,1250,3000));
+        assertFalse("Mini and closing windows keep native background touch",WindowPolicy.backgroundTouchGuard(false,true,true,1000,1001,3000));
     }
     @Test public void focusedFloatingWindowDoesNotPullTheCoveredFullscreenTaskIntoAWindow(){
         Object floating=new Object(),covered=new Object(),display=new Object();

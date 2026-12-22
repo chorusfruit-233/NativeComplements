@@ -19,14 +19,14 @@ final class GestureMath {
         float min=Math.min(.28f,normal);
         return Math.max(min,Math.min(Math.max(min,max),scale));
     }
-    static String horizontalRelease(float delta,float threshold) {
+    static String landscapeRelease(float delta,float threshold) {
         if(!Float.isFinite(delta)||!Float.isFinite(threshold)||threshold<=0)throw new IllegalArgumentException("distance");
         return delta>=threshold?"full":delta<=-threshold?"mini":"normal";
     }
-    static float horizontalScale(float start,float delta,float threshold,float maximum){
+    static float landscapeScale(float start,float delta,float threshold,float maximum){
         if(!Float.isFinite(start)||start<=0||!Float.isFinite(maximum)||maximum<=0)
             throw new IllegalArgumentException("scale");
-        horizontalRelease(delta,threshold);
+        landscapeRelease(delta,threshold);
         float progress=Math.max(-1,Math.min(1,delta/threshold));
         return Math.min(Math.max(start,maximum),start*(1+.10f*progress));
     }
