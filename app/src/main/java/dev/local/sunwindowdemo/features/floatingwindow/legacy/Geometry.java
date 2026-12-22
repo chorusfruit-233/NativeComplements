@@ -65,11 +65,15 @@ final class Geometry {
         return new Placement(p.width(),p.height(),p.scale(),side<0?left-p.width()*p.scale()-gap:right+gap,p.y());
     }
     private static float clamp(float v,float low,float high){return Math.max(low,Math.min(v,Math.max(low,high)));}
+    static int defaultLongSide(int logicalShort){return Math.round(logicalShort*(16f/9f));}
     static Placement place(int logicalShort, boolean appLandscape,
             int left, int top, int right, int bottom, int margin) {
-        if (logicalShort <= 0 || right <= left || bottom <= top || margin < 0)
+        return place(logicalShort,defaultLongSide(logicalShort),appLandscape,left,top,right,bottom,margin);
+    }
+    static Placement place(int logicalShort, int longSide, boolean appLandscape,
+            int left, int top, int right, int bottom, int margin) {
+        if (logicalShort <= 0 || longSide < logicalShort || right <= left || bottom <= top || margin < 0)
             throw new IllegalArgumentException("geometry");
-        int longSide = Math.round(logicalShort * (16f / 9f));
         int w = appLandscape ? longSide : logicalShort;
         int h = appLandscape ? logicalShort : longSide;
         boolean displayPortrait = bottom - top >= right - left;

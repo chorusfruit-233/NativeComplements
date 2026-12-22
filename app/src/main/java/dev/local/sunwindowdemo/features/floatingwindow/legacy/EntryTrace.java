@@ -55,21 +55,27 @@ final class EntryTrace {
             +",displayRotation="+a.integer(w,"getDisplayRotation")+",density="+c.densityDpi
             +",dp="+c.screenWidthDp+"x"+c.screenHeightDp+",smallest="+c.smallestScreenWidthDp+"}";
     }
+    private void report(Object r,String item,int index,Object before,Object after,WindowPolicy.ClientViewport viewport)throws Exception{
+        if(!matches(r))return;
+        String label="TX_CONFIG item="+item+" arg="+index+" owned="+(viewport!=null)
+            +" viewport="+(viewport==null?"UNOWNED":viewport)+identity(r);
+        if(before instanceof Configuration c){
+            emit(label+" before="+config(c)+" outgoing="+config((Configuration)after));
+        }else if(before!=null&&before.getClass().getName().equals("android.util.MergedConfiguration")){
+            emit(label+" before="+config((Configuration)a.call(before,"getMergedConfiguration"))
+                +" outgoing="+config((Configuration)a.call(after,"getMergedConfiguration")));
+        }
+    }
     void transaction(IBinder token,String item,int index,Object before,Object after,WindowPolicy.ClientViewport viewport){
         if(wmLock==null||!active())return;
-        try{synchronized(wmLock){
-            Object r=record(token);if(!matches(r))return;
-            String report="TX_CONFIG item="+item+" arg="+index+" owned="+(viewport!=null)
-                +" viewport="+(viewport==null?"UNOWNED":viewport)+identity(r);
-            if(before instanceof Configuration c){
-                emit(report
-                    +" before="+config(c)+" outgoing="+config((Configuration)after));
-            }else if(before!=null&&before.getClass().getName().equals("android.util.MergedConfiguration")){
-                emit(report
-                    +" before="+config((Configuration)a.call(before,"getMergedConfiguration"))
-                    +" outgoing="+config((Configuration)a.call(after,"getMergedConfiguration")));
-            }
-        }}catch(Exception e){emit("TRACE_ERROR "+FrameworkAccess.reason(e));}
+        try{synchronized(wmLock){report(record(token),item,index,before,after,viewport);}}
+        catch(Exception e){emit("TRACE_ERROR "+FrameworkAccess.reason(e));}
+    }
+    // Process-wide changes already have an exact source ActivityRecord, not a transaction token.
+    void process(Object source,Configuration before,Configuration after,WindowPolicy.ClientViewport viewport){
+        if(wmLock==null||!active()||viewport!=WindowPolicy.ClientViewport.KEEP_FULLSCREEN)return;
+        try{synchronized(wmLock){report(source,"ConfigurationChangeItem",0,before,after,viewport);}}
+        catch(Exception e){emit("TRACE_ERROR "+FrameworkAccess.reason(e));}
     }
     void state(String event,Object r){
         if(wmLock==null||!active())return;

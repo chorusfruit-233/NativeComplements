@@ -1,5 +1,9 @@
 # 同源独立小窗：现状依赖与接入隔离审计
 
+## 0.10.0 / code143
+
+两版共用[现有 TIM 全屏页的转换逻辑](<floating-window.md>)。独立小窗版仍只包含小窗及桌面主题上报。两版均可覆盖各自的 142 调试包，保持原作用域，在 LSPosed 中只启用一版。无需勾选 TIM。[设备验收](<../../DEVICE_ACCEPTANCE.md>)
+
 ## 0.10.0 / code142
 
 两版共用 [TIM 窗口配置策略](<floating-window.md>)。独立版 `dev.nativecomplements.window` 保留小窗及桌面主题上报，完整版 `dev.nativecomplements.module` 还包括来电拦截等功能。测试 142 时只在 LSPosed 启用其中一版。142 调试证书和 141 不同，[签名与验证说明](<system-features.md>) 列出了证书指纹。

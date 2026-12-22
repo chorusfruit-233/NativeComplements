@@ -1,5 +1,18 @@
 # 小窗：Hook、系统适配边界与决策／执行现状
 
+## 0.10.0 / code143 · 保留 TIM 当前页面的全屏布局
+
+一加 6T 上，142 的 `ActivityConfigurationChangeItem` 显示 `viewport=NATIVE` 生效。TIM 收到原生 Freeform 模式和 1080 × 1920 的任务范围，最大范围仍是 1080 × 2340。窗口呈现约 351 ms 后，前台主进程退出，最新退出记录为 `SIGNALED / 9`。此前的 `UNDELIVERED BROADCAST` 属于另一个进程实例。用户确认系统分屏也会退出。两种路径都会切换多窗口配置，现有证据无法确定是谁发送了信号，也无法证明哪项变化导致退出。
+
+[TIM 4.1.0（4050）静态检查](<../../tests/verify_tim_viewport.py>) 确认首页和聊天页均声明处理屏幕尺寸变化。应用进程的配置回调会检查密度。在此前观察到的 450 → 450 条件下，密度检查会直接返回，不能据此认定 TIM 自行结束了进程。
+
+143 只调整模块将现有 TIM 全屏任务转为小窗的路径，系统原生分屏保持原样。
+
+- [WindowEngine](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowEngine.java>) 在切换模式前持有 WM 锁，核对当前任务、顶层 Activity 的包名和主窗口。[FullscreenLayout](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/FullscreenLayout.java>) 只取布局数据和系统栏来源的副本，不保留窗口或进程引用。尺寸从当前屏幕读取，不写入恢复记录。
+- [Geometry](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/Geometry.java>) 使用原画布宽高等比缩放。系统管理的任务仍是 Freeform。[ServerViewport](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/ServerViewport.java>) 仅在发送给该任务的 TIM 页面、对应进程和窗口的配置副本上还原全屏模式、可用区域和资源尺寸。保留实时语言、字体、夜间模式及输入法数据。
+- 非全屏、取不到主窗口、跨包页面、没有可保留页面的启动都不会套用该布局。屏幕旋转、方向、密度或显示范围不再匹配时放弃旧布局。还原时由系统接手。无需在 TIM 进程注入代码。
+- [Android 15/16 测试](<../../app/src/test/java/dev/local/sunwindowdemo/ClientViewportTest.java>) 对照 141 和 142 的配置变化，检查 `ActivityThread.shouldReportChange`、`handleWindowingModeChangeIfNeeded`、`Configuration.diffPublicOnly`、合并配置与键盘区域。模拟转换没有触发多窗口切换回调或额外的公开资源配置变化。通过 Android 的 `ConfigurationController` 验证应用进程仍会收到字体大小变化通知。进程和页面配置日志共用原有 20 秒、100 条的记录上限。真实 TIM 存活仍需[设备验收](<../../DEVICE_ACCEPTANCE.md>)。
+
 ## 0.10.0 / code142 · TIM 窗口配置
 
 一加 6T 上，用户已确认 141 可以把当前应用转为小窗。TIM 的一次复现依次到达 `BACK_ADMITTED`、`BACK_HANDOFF`、`ACTIVE` 和 `PRESENTED`，约 418 ms 后主进程以前台状态退出。另一次退出记录为 `SIGNALED / 9`，密度日志也记录过 450 → 450。现有记录无法确定发出 SIGKILL 的进程。

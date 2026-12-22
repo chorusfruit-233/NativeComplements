@@ -62,7 +62,8 @@
       "Landroid/view/MotionEvent;": "Landroid/view/InputEvent;",
       "Landroid/view/InsetsFrameProvider;": "Ljava/lang/Object;",
       "Landroid/app/Instrumentation;": "Ljava/lang/Object;",
-      "Landroid/view/WindowManager$LayoutParams;": "Landroid/view/ViewGroup$LayoutParams;"
+      "Landroid/view/WindowManager$LayoutParams;": "Landroid/view/ViewGroup$LayoutParams;",
+      "Landroid/app/ConfigurationController;": "Ljava/lang/Object;"
     }
   },
   "checks": [
@@ -225,6 +226,118 @@
       "name": "providedInsets",
       "descriptor": "[Landroid/view/InsetsFrameProvider;",
       "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ActivityThread;",
+      "name": "shouldReportChange",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/content/res/Configuration;Landroid/window/SizeConfigurationBuckets;IZ)Z",
+      "kind": "methods",
+      "access_flags": 9
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/WindowConfiguration;",
+      "name": "getAppBounds",
+      "descriptor": "()Landroid/graphics/Rect;",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/WindowConfiguration;",
+      "name": "setAppBounds",
+      "descriptor": "(Landroid/graphics/Rect;)V",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/view/InsetsState;",
+      "name": "getDisplayFrame",
+      "descriptor": "()Landroid/graphics/Rect;",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/view/InsetsState;",
+      "name": "<init>",
+      "descriptor": "()V",
+      "kind": "methods",
+      "access_flags": 65537
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/view/InsetsState;",
+      "name": "<init>",
+      "descriptor": "(Landroid/view/InsetsState;Z)V",
+      "kind": "methods",
+      "access_flags": 65537
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/content/res/Configuration;",
+      "name": "diffPublicOnly",
+      "descriptor": "(Landroid/content/res/Configuration;)I",
+      "kind": "methods",
+      "access_flags": 1
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ConfigurationController;",
+      "name": "handleConfigurationChanged",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;)V",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityRecord;",
+      "name": "findMainWindow",
+      "descriptor": "(Z)Lcom/android/server/wm/WindowState;",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/WindowState;",
+      "name": "getInsetsState",
+      "descriptor": "()Landroid/view/InsetsState;",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/InsetsPolicy;",
+      "name": "enforceInsetsPolicyForTarget",
+      "descriptor": "(Landroid/view/WindowManager$LayoutParams;IZLandroid/view/InsetsState;)Landroid/view/InsetsState;",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/Task;",
+      "name": "resolveLeafTaskOnlyOverrideConfigs",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/graphics/Rect;)V",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ConfigurationController;",
+      "name": "handleConfigurationChangedInner",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;)V",
+      "kind": "methods",
+      "access_flags": 2
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/WindowState;",
+      "name": "getInsetsState",
+      "descriptor": "(Z)Landroid/view/InsetsState;",
+      "kind": "methods",
+      "access_flags": 0
     }
   ],
   "window_probes": [
@@ -311,6 +424,55 @@
       "name": "onMultiWindowModeChanged",
       "descriptor": "(ZLandroid/content/res/Configuration;)V",
       "instruction_sha256": "fd5a4e87e3b054f55cd6ea9a3c5b610d459cd891150c7fac1386d03b255952a6"
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ActivityThread;",
+      "name": "shouldReportChange",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/content/res/Configuration;Landroid/window/SizeConfigurationBuckets;IZ)Z",
+      "instruction_sha256": "10b9563b49995a65e936bc864e0406ceba62f23b56615bab9838b85b7d6997e0"
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/view/InsetsState;",
+      "name": "set",
+      "descriptor": "(Landroid/view/InsetsState;I)V",
+      "instruction_sha256": "ab4a86606663c8d62b30b542d1e211d77f7b5dc1ebe19d7b5510d11521de730b"
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ConfigurationController;",
+      "name": "handleConfigurationChanged",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;)V",
+      "instruction_sha256": "bfa1c9ecc6054ac94f0d12354375c91f0e682016b475f925f46e6a361620b428"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/WindowState;",
+      "name": "getInsetsState",
+      "descriptor": "()Landroid/view/InsetsState;",
+      "instruction_sha256": "8b93c7a526a6dbbe6d6b9b87ff3d5f5de93c3194b5e4cd45c6ca93dfac5599e1"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/InsetsPolicy;",
+      "name": "enforceInsetsPolicyForTarget",
+      "descriptor": "(Landroid/view/WindowManager$LayoutParams;IZLandroid/view/InsetsState;)Landroid/view/InsetsState;",
+      "instruction_sha256": "644e0f3ccc9682658051d8e6342ebf5993d80b5203ec77535ff34bdf5ccddb5b"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/Task;",
+      "name": "resolveLeafTaskOnlyOverrideConfigs",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/graphics/Rect;)V",
+      "instruction_sha256": "5a867d9a09a24f2f4ff187f03bb0514050fd7a33eebca8b147b5ffb71d024982"
+    },
+    {
+      "artifact": "framework",
+      "owner": "Landroid/app/ConfigurationController;",
+      "name": "handleConfigurationChangedInner",
+      "descriptor": "(Landroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;)V",
+      "instruction_sha256": "eb4e15e1aa2b2b4ca9d75b41a7ea819bb52097ce1617887a2db8c5e742ee6656"
     }
   ]
 }

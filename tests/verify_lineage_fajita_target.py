@@ -118,6 +118,18 @@ def verify_window_probes(probes, streams):
     assert "getMaxBounds" in calls["shouldReportMaxBounds"]
     for method, lookup in (("getRealSize", "getMaxBounds"), ("getRealMetrics", "getMaxBoundsMetrics")):
         assert calls[method].index("shouldReportMaxBounds") < calls[method].index(lookup)
+    # TIM's pre-entry layout must reach both Activity and Application configuration checks.
+    assert calls["shouldReportChange"][0] == "diffPublicOnly"
+    assert "handleConfigurationChangedInner" in calls["handleConfigurationChanged"]
+    process = calls["handleConfigurationChangedInner"]
+    assert process.index("diffPublicOnly") < process.index("performConfigurationChanged")
+    assert calls["resolveLeafTaskOnlyOverrideConfigs"][-1] == "computeFreeformBounds"
+    assert methods["getInsetsState"] == [
+        {"owner": "Lcom/android/server/wm/WindowState;", "name": "getInsetsState", "descriptor": "(Z)Landroid/view/InsetsState;"}
+    ]
+    assert calls["enforceInsetsPolicyForTarget"][-5:] == ["isFloating", "captionBar", "ime", "<init>", "set"]
+    assert {"mSeq", "mSources", "mDisplayFrame"} <= set(fields["set"])
+    assert calls["set"].index("removeAt") < calls["set"].index("put")
     assert calls["scheduleConfigurationChanged"][-1] == "scheduleTransactionItem"
     assert calls["dispatchConfiguration"][-1] == "scheduleClientTransactionItem"
     assert calls["applyTransform"][-4:] == ["setMatrix", "setWindowCrop", "setCornerRadius", "applyTransaction"]

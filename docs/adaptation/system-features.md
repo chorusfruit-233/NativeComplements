@@ -1,5 +1,11 @@
 # 系统功能接入与适配边界（非小窗主体）
 
+## 0.10.0 / code143 · 一加 6T（fajita）
+
+2026-12-22 UTC 再次查询[官方构建列表](https://download.lineageos.org/devices/fajita/builds)，最新列出的仍为 LineageOS 22.2 / 20261215。已按完整 OTA 及六个系统组件的摘要复核。[目标清单](<../../tests/target/lineage-fajita-20261215.json>) 现覆盖 464 个精确成员、36 个原生方法和 19 个补充方法的指令检查，包括配置变化判定、系统栏和输入法来源。该版 SystemUI 与草稿 `_15.apk` 各通过 126 个成员及调用顺序检查。
+
+[本轮改动](<floating-window.md>) 仅涉及小窗的 TIM 兼容路径。Demo8.2 基线与主机检查、current/QPR2 test4 接口、TIM 4050 安装包静态检查通过。完整版 429 项、独立小窗版 424 项单元测试均通过，无跳过。143 沿用下方 142 调试证书，可同包名覆盖升级。[设备验证](<../../DEVICE_ACCEPTANCE.md>) 仍待完成。
+
 ## 0.10.0 / code142 · 一加 6T（fajita）
 
 2026-12-21 UTC 查询[官方构建列表](https://download.lineageos.org/devices/fajita/builds)，最新构建为 [LineageOS 22.2 / 20261215](https://mirrorbits.lineageos.org/full/fajita/20261215/lineage-22.2-20261215-nightly-fajita-signed.zip)，Android 15 / API 35，安全补丁 2026-12-01，增量版本 `d9093b8a13`。下载的完整 OTA 与[官方 API](https://download.lineageos.org/api/v2/devices/fajita/builds) 公布的 SHA-256 一致，值为 `19f36a223ad8f68e83b8976951a8a339b98dc6799340c15f11d152962232a68e`。
@@ -22,7 +28,7 @@ python tests/verify_systemui15_target.py --apk "$DRAFT_SYSTEMUI"
 python tests/package_release.py --debug-signing
 ```
 
-本次工作区没有 141 的本地调试私钥。142 双包使用新的独立 Android Debug 证书，SHA-256 为 `5fcd5608b6ce918d4ccc79136a7634627f5cce330693fee2a1f0a7fd95005824`。请保留此工作区的 `.local/debug.keystore` 用于后续同签名升级。原发行密钥和默认发行校验未改动。142 无法覆盖同包名的 140 或 141。长侧滑修复已有 141 的用户反馈，TIM 进程存活和 142 的设备表现仍待[实机复测](<../../DEVICE_ACCEPTANCE.md>)。
+本次工作区没有 141 的本地调试私钥。142 双包使用新的独立 Android Debug 证书，SHA-256 为 `5fcd5608b6ce918d4ccc79136a7634627f5cce330693fee2a1f0a7fd95005824`。请保留此工作区的 `.local/debug.keystore` 用于后续同签名升级。原发行密钥和默认发行校验未改动。142 无法覆盖同包名的 140 或 141。用户已确认 141 的长侧滑修复生效，142 仍可复现 TIM 退出。
 
 ## 先前实施记录
 

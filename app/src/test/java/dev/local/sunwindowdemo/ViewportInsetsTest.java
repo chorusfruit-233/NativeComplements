@@ -23,9 +23,10 @@ public class ViewportInsetsTest {
     }
     @Test public void initialAndRelayoutOutStateUseSameLocalViewportWithoutMutatingNativeCache()throws Exception{
         FrameworkAccess a=access();WindowEngine engine=new WindowEngine(a,message->{});set(engine,"lock",new Object());
-        Class<?> sessionType=Class.forName(WindowEngine.class.getName()+"$Session");
-        Constructor<?> constructor=sessionType.getDeclaredConstructor();constructor.setAccessible(true);Object session=constructor.newInstance();
-        set(session,"frame","mini");set(session,"placement",new Geometry.Placement(600,1000,.5f,100,200));
+        WindowEngine.Session session=new WindowEngine.Session();
+        session.frame="mini";
+        session.placement=new Geometry.Placement(600,1000,.5f,100,200);
+        var owner=WindowEngine.ClientTarget.forPackage(session,"example.app");
         Class<?> stateType=Class.forName("android.view.InsetsState");Object nativeState=stateType.getConstructor().newInstance();
         a.call(nativeState,"setDisplayFrame",new Class<?>[]{Rect.class},new Rect(0,0,1200,2670));
         Object bar=a.call(nativeState,"getOrCreateSource",new Class<?>[]{int.class,int.class},42,WindowInsets.Type.statusBars());
@@ -33,8 +34,8 @@ public class ViewportInsetsTest {
         a.call(bar,"setVisible",new Class<?>[]{boolean.class},true);
         Object initial=stateType.getConstructor(stateType,boolean.class).newInstance(nativeState,true);
         Object relayout=stateType.getConstructor(stateType,boolean.class).newInstance(nativeState,true);
-        ServerViewport.mapInsets(a,initial,insets->engine.ownerInsets(session,insets));
-        ServerViewport.mapInsets(a,relayout,insets->engine.ownerInsets(session,insets));
+        ServerViewport.mapInsets(a,initial,insets->engine.ownerInsets(owner,insets));
+        ServerViewport.mapInsets(a,relayout,insets->engine.ownerInsets(owner,insets));
         assertEquals(initial,relayout);
         assertEquals(new Rect(0,0,600,1000),a.call(initial,"getDisplayFrame"));
         Object localBar=a.call(initial,"sourceAt",new Class<?>[]{int.class},0);

@@ -66,11 +66,12 @@ final class WindowPolicy {
         return orientation==2 || orientation!=1&&landscape(request,fallback);
     }
     enum ClientViewport {
-        LOCAL_FULLSCREEN, LOCAL_FREEFORM, NATIVE
+        LOCAL_FULLSCREEN, LOCAL_FREEFORM, NATIVE, KEEP_FULLSCREEN
     }
+    static boolean preserveFullscreen(String pkg){return "com.tencent.tim".equals(pkg);}
     static ClientViewport viewport(String pkg){
-        // TIM handles multi-window callbacks and tracks display metrics separately from task size.
-        if("com.tencent.tim".equals(pkg))return ClientViewport.NATIVE;
+        // An unrelated launch has no existing fullscreen page to preserve.
+        if(preserveFullscreen(pkg))return ClientViewport.NATIVE;
         if("com.tencent.mm".equals(pkg))return ClientViewport.LOCAL_FREEFORM;
         return ClientViewport.LOCAL_FULLSCREEN;
     }

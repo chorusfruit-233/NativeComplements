@@ -296,6 +296,11 @@ final class WindowEngine {
         boolean entering,entryStarted,entryFade,coverFollowing;
         Intent entryControl;
         Configuration originalConfig;
+        volatile FullscreenLayout fullscreenLayout;
+        int logicalLong(){
+            FullscreenLayout saved=fullscreenLayout;
+            return saved==null?Geometry.defaultLongSide(logicalShort):Math.max(saved.width,saved.height);
+        }
         String recoveryReason;
         long startedAt=SystemClock.elapsedRealtime();
         volatile boolean restoring;
@@ -493,6 +498,7 @@ final class WindowEngine {
                     validate(s.task);
                     a.call(atm,"deferWindowLayout");
                     try {
+                        if(i.getBooleanExtra("morphEntry",false))captureFullscreenLayout(s);
                         prepareGeometry(s); // Bounds hook must know the canvas before switching mode.
                         s.decoration=new TaskDecoration(a);
                         s.entering=true;s.transitioning=true;s.opacity=0;s.barAlpha=0;
@@ -1815,18 +1821,35 @@ final class WindowEngine {
         safe.right=Math.min(safe.right,bounds.right-insets.right);safe.bottom=Math.min(safe.bottom,bounds.bottom-insets.bottom);
         return safe;
     }
+    void captureFullscreenLayout(Session s){
+        if(!WindowPolicy.preserveFullscreen(s.pkg))return;
+        try{
+            s.fullscreenLayout=FullscreenLayout.capture(a,s.task,s.pkg);
+            if(s.fullscreenLayout==null)log.accept("FULLSCREEN_LAYOUT_SKIP task="+s.taskId);
+            else log.accept("FULLSCREEN_LAYOUT_READY task="+s.taskId+" "+s.fullscreenLayout.description());
+        }catch(Exception error){
+            // Optional compatibility for an existing page must not block normal Freeform.
+            s.fullscreenLayout=null;
+            log.accept("FULLSCREEN_LAYOUT_UNAVAILABLE task="+s.taskId+" "+FrameworkAccess.reason(error));
+        }
+    }
     private void prepareGeometry(Session s) throws Exception {
             Object display = a.call(s.task, "getDisplayContent");
             Rect displayBounds = (Rect) a.call(display, "getBounds");
             Rect safe = safeArea(display);
             Rect mini = safeArea(display,false);
-            int margin = Math.round(a.config(display, false).densityDpi / 160f * (displayBounds.width()>displayBounds.height()?4:12));
-            Geometry.Placement p = Geometry.place(s.logicalShort, s.landscape,
+            int density=a.config(display,false).densityDpi,rotation=a.integer(display,"getRotation");
+            if(s.fullscreenLayout!=null&&!s.fullscreenLayout.matches(displayBounds,rotation,density,s.landscape)){
+                s.fullscreenLayout=null;
+                log.accept("FULLSCREEN_LAYOUT_RELEASE task="+s.taskId+" display changed");
+            }
+            int margin=Math.round(density/160f*(displayBounds.width()>displayBounds.height()?4:12));
+            Geometry.Placement p = Geometry.place(s.logicalShort, s.logicalLong(), s.landscape,
                 safe.left, safe.top, safe.right, safe.bottom, margin);
             s.defaultScale=p.scale();s.normalPlacement=p;
             s.miniPlacement=Geometry.miniTopRight(p,p.scale(),mini.left,mini.top,mini.right,mini.bottom,margin,s.miniLarge);
             s.placement="mini".equals(s.frame)?s.miniPlacement:p;
-            s.displayW=displayBounds.width();s.displayH=displayBounds.height();s.displayRotation=a.integer(display,"getRotation");
+            s.displayW=displayBounds.width();s.displayH=displayBounds.height();s.displayRotation=rotation;
             s.safeBounds=new Rect(safe);s.miniBounds=mini;s.placementMargin=margin;
     }
     Geometry.Placement normalForIme(Session s)throws Exception{
@@ -2262,25 +2285,33 @@ final class WindowEngine {
         }
     }
     /** Resolve ownership and the recipient in the same WM snapshot. Null means leave the client alone. */
-    WindowPolicy.ClientViewport activityViewport(IBinder token)throws Exception{
+    ClientTarget activityViewport(IBinder token)throws Exception{
         // A provisional share launch owns its request before any session exists.
         if(lock==null||token==null||sessions.isEmpty()&&shareLaunch.get()==null)return null;
         synchronized(lock){Object record=a.method(a.activity,"forTokenLocked",IBinder.class).invoke(null,token);
             if(record==null)return null;
             ShareLaunch provisional=shareLaunch.get();
             boolean pending=provisional!=null&&!provisional.nativeFullscreen&&provisional.request==record;
-            return pending||owns(a.call(record,"getTask"))?recordViewport(record):null;
+            return pending?ClientTarget.forPackage(null,(String)a.field(record,"packageName")):recordViewport(record);
         }
     }
-    WindowPolicy.ClientViewport recordViewport(Object record)throws Exception{
-        return WindowPolicy.viewport((String)a.field(record,"packageName"));
+    ClientTarget recordViewport(Object record)throws Exception{
+        Session s=sessionFor(a.call(record,"getTask"));
+        return s==null||s.restoring?null:ClientTarget.forPackage(s,(String)a.field(record,"packageName"));
     }
-    record ClientWindow(Session session,WindowPolicy.ClientViewport viewport) {}
+    record ClientTarget(Session session,WindowPolicy.ClientViewport viewport,FullscreenLayout layout) {
+        static ClientTarget forPackage(Session session,String pkg){
+            FullscreenLayout layout=session==null?null:session.fullscreenLayout;
+            if(layout!=null&&WindowPolicy.preserveFullscreen(pkg)&&pkg.equals(session.pkg))
+                return new ClientTarget(session,WindowPolicy.ClientViewport.KEEP_FULLSCREEN,layout);
+            return new ClientTarget(session,WindowPolicy.viewport(pkg),null);
+        }
+    }
     /** The live session whose task holds this client window, from one traversal that stops matching
      * once found; null when no session owns it. Hooks that map one outgoing object call this once. */
-    ClientWindow clientOwner(Object client)throws Exception{
+    ClientTarget clientOwner(Object client)throws Exception{
         if(sessions.isEmpty()||lock==null||!(client instanceof IInterface))return null;
-        IBinder token=((IInterface)client).asBinder();ClientWindow[] found={null};
+        IBinder token=((IInterface)client).asBinder();ClientTarget[] found={null};
         if(token==null)return null;
         synchronized(lock){for(Session s:sessions){
             if(s.restoring||found[0]!=null)continue;
@@ -2290,7 +2321,8 @@ final class WindowEngine {
                     if(!(a.field(window,"mClient") instanceof IInterface recipient)||!token.equals(recipient.asBinder()))return;
                     // A linked Activity can be from a different package than the task root.
                     Object record=a.field(window,"mActivityRecord");
-                    found[0]=new ClientWindow(s,record==null?WindowPolicy.viewport(s.pkg):recordViewport(record));
+                    found[0]=record==null?new ClientTarget(s,WindowPolicy.viewport(s.pkg),null)
+                        :ClientTarget.forPackage(s,(String)a.field(record,"packageName"));
                 }
                 catch(Exception e){throw new IllegalStateException(e);}
             },false);
@@ -2298,21 +2330,28 @@ final class WindowEngine {
         return found[0];
     }
     /** Map outgoing InsetsState for an already resolved owner (see clientOwner). */
-    Object ownerInsets(Object owner,Object original)throws Exception{
-        if(original==null||!(owner instanceof Session s))return original;
+    Object ownerInsets(ClientTarget owner,Object original)throws Exception{
+        if(original==null||owner==null||owner.session()==null)return original;
+        Session s=owner.session();
         synchronized(lock){
             if(s.restoring||s.placement==null)return original;
-            Class<?> type=original.getClass();Object copy=type.getDeclaredConstructor(type,boolean.class).newInstance(original,true);
             Geometry.Placement p="normal".equals(s.frame)?normalForIme(s):s.placement;
-            // The client is a local fullscreen viewport, not the physical display.
-            a.call(copy,"setDisplayFrame",new Class<?>[]{Rect.class},new Rect(0,0,p.width(),p.height()));
-            a.call(copy,"setDisplayCutout",new Class<?>[]{android.view.DisplayCutout.class},a.field(android.view.DisplayCutout.class,"NO_CUTOUT").get(null));
+            boolean keep=owner.layout()!=null&&owner.layout()==s.fullscreenLayout
+                &&owner.layout().sameFrame((Rect)a.call(original,"getDisplayFrame"));
+            Object copy;
+            if(keep)copy=owner.layout().insets(a,original);
+            else{
+                Class<?> type=original.getClass();
+                copy=type.getDeclaredConstructor(type,boolean.class).newInstance(original,true);
+                a.call(copy,"setDisplayFrame",new Class<?>[]{Rect.class},new Rect(0,0,p.width(),p.height()));
+                a.call(copy,"setDisplayCutout",new Class<?>[]{android.view.DisplayCutout.class},a.field(android.view.DisplayCutout.class,"NO_CUTOUT").get(null));
+            }
             int localBars=android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout();
             int count=a.integer(copy,"sourceSize");
             for(int n=0;n<count;n++){
                 Object source=a.call(copy,"sourceAt",new Class<?>[]{int.class},n);
                 int sourceType=a.integer(source,"getType");
-                if((sourceType&localBars)!=0){
+                if(!keep&&(sourceType&localBars)!=0){
                     a.call(source,"setVisible",new Class<?>[]{boolean.class},false);
                     a.call(source,"setFrame",new Class<?>[]{Rect.class},new Rect());
                     a.call(source,"setVisibleFrame",new Class<?>[]{Rect.class},(Object)null);
@@ -2723,8 +2762,8 @@ final class WindowEngine {
                 if(!s.transitioning&&(s.geometryDirty||bounds!=null&&(s.displayW!=bounds.width()||s.displayH!=bounds.height()))){
                     Geometry.Placement p=s.placement;
                     Rect canvas=(Rect)a.call(task,"getBounds");
-                    int expectedWidth=s.landscape?Math.round(s.logicalShort*(16f/9f)):s.logicalShort;
-                    int expectedHeight=s.landscape?s.logicalShort:Math.round(s.logicalShort*(16f/9f));
+                    int expectedWidth=s.landscape?s.logicalLong():s.logicalShort;
+                    int expectedHeight=s.landscape?s.logicalShort:s.logicalLong();
                     if(p!=null&&canvas.equals(new Rect(0,0,expectedWidth,expectedHeight)))refresh(s,true);
                     else configurationChanged(task);
                 }

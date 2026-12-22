@@ -1,7 +1,9 @@
 package dev.local.sunwindowdemo;
 
 import android.content.res.Configuration;
+import android.graphics.Insets;
 import android.graphics.Rect;
+import android.view.WindowInsets;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.IInterface;
@@ -26,6 +28,7 @@ import static org.junit.Assert.*;
 public class ClientViewportTest {
     private static final String TIM="com.tencent.tim";
     private static final Rect SCREEN=new Rect(0,0,1080,2340);
+    private static final Rect APP=new Rect(0,79,1080,2272);
     private static final Rect TASK=new Rect(0,0,1080,1920);
     private final Object lock=new Object();
     private FrameworkAccess access;
@@ -36,13 +39,32 @@ public class ClientViewportTest {
         final int mTaskId=7;
         final Object lock;
         Window window;
+        Configuration page;
+        Object bars;
+        final Display display=new Display();
+        public Activity topRunningActivity(){return Activity.top;}
+        public Display getDisplayContent(){return display;}
         Task(Object lock){this.lock=lock;}
         public void forAllWindows(Consumer<Object> visitor,boolean topFirst){
             assertTrue(Thread.holdsLock(lock));
             visitor.accept(window);
         }
     }
+    public static final class Display {
+        final Rect frame=new Rect(SCREEN);
+        int rotation;
+        Configuration config;
+        public Rect getBounds(){return frame;}
+        public int getRotation(){return rotation;}
+        public void getStableRect(Rect out){out.set(APP);}
+        public Configuration getConfiguration(){return config;}
+        public Display getInsetsStateController(){return this;}
+        public Display getRawInsetsState(){return this;}
+        public Insets calculateInsets(Rect bounds,Rect frame,int types,boolean ignore){return Insets.NONE;}
+    }
     public record Activity(String packageName,Task task) {
+        public Configuration getConfiguration(){return task.page;}
+        public Window findMainWindow(boolean starting){assertFalse(starting);return task.window;}
         static Activity top;
         static IBinder token;
         static int reads;
@@ -56,7 +78,9 @@ public class ClientViewportTest {
         public String getState(){return "RESUMED";}
         public boolean isRelaunching(){return false;}
     }
-    public record Window(IInterface mClient,Activity mActivityRecord) {}
+    public record Window(IInterface mClient,Activity mActivityRecord) {
+        public Object getInsetsState(){return mActivityRecord.task.bars;}
+    }
 
     private static void set(Object target,String name,Object value)throws Exception{
         Field f=target.getClass().getDeclaredField(name);
@@ -81,11 +105,12 @@ public class ClientViewportTest {
         Configuration c=new Configuration();
         c.orientation=Configuration.ORIENTATION_PORTRAIT;
         c.densityDpi=450;
-        c.screenWidthDp=384;
+        c.screenWidthDp=384;c.smallestScreenWidthDp=384;
         c.screenHeightDp=Math.round(bounds.height()*160f/c.densityDpi);
         Object wc=access.field(c,"windowConfiguration");
         access.call(wc,"setWindowingMode",new Class<?>[]{int.class},mode);
         access.call(wc,"setBounds",new Class<?>[]{Rect.class},new Rect(bounds));
+        access.call(wc,"setAppBounds",new Class<?>[]{Rect.class},new Rect(bounds));
         access.call(wc,"setMaxBounds",new Class<?>[]{Rect.class},new Rect(SCREEN));
         access.call(wc,"setDisplayRotation",new Class<?>[]{int.class},0);
         return c;
@@ -101,9 +126,13 @@ public class ClientViewportTest {
             .getConstructor(Configuration.class,Configuration.class).newInstance(global,override);
     }
 
-    @Test public void timReceivesNativeEntryResizeAndExitWithoutAChangeOfDisplay()throws Exception{
-        var viewport=WindowPolicy.viewport(TIM);
-        assertEquals(NATIVE,viewport);
+    private static WindowEngine.ClientTarget standalone(String pkg){
+        return WindowEngine.ClientTarget.forPackage(null,pkg);
+    }
+
+    @Test public void timWithoutALiveFullscreenPageKeepsNativeReports()throws Exception{
+        var viewport=standalone(TIM);
+        assertEquals(NATIVE,viewport.viewport());
         Configuration fullscreen=config(1,SCREEN),floating=config(5,TASK);
         for(Configuration input:List.of(fullscreen,floating,fullscreen)){
             Configuration before=new Configuration(input);
@@ -144,28 +173,227 @@ public class ClientViewportTest {
             set(record,"activity",activity);
             set(record,"mLastReportedWindowingMode",1);
             Configuration floating=config(5,TASK),resize=config(5,new Rect(0,0,1080,1800));
-            // Previously the local fullscreen report masked the Android multi-window callback.
-            dispatch.invoke(current,record,policy.configuration(floating,LOCAL_FULLSCREEN));
+            // Converting a live page should not look like a mode transition, even after a resize.
+            convert();
+            var live=engine.activityViewport(Activity.token);
+            for(Configuration report:List.of(config(5,SCREEN),config(5,SCREEN),config(1,SCREEN))){
+                dispatch.invoke(current,record,policy.configuration(report,live));
+            }
+            assertTrue(activity.changes.isEmpty());
+            dispatch.invoke(current,record,policy.configuration(floating,standalone("example.app")));
             assertTrue(activity.changes.isEmpty());
             for(Configuration report:List.of(floating,resize,config(1,SCREEN))){
-                dispatch.invoke(current,record,policy.configuration(report,WindowPolicy.viewport(TIM)));
+                dispatch.invoke(current,record,policy.configuration(report,standalone(TIM)));
             }
             assertEquals(List.of(true,false),activity.changes);
         }
     }
 
+    private Object insets()throws Exception{
+        Object state=Class.forName("android.view.InsetsState").getConstructor().newInstance();
+        access.call(state,"setDisplayFrame",new Class<?>[]{Rect.class},new Rect(SCREEN));
+        return state;
+    }
+    private void source(Object state,int id,int type,Rect frame)throws Exception{
+        Object item=access.call(state,"getOrCreateSource",new Class<?>[]{int.class,int.class},id,type);
+        access.call(item,"setFrame",new Class<?>[]{Rect.class},frame);
+        access.call(item,"setVisible",new Class<?>[]{boolean.class},true);
+    }
+    private Rect frame(Object state,int id)throws Exception{
+        Object item=access.call(state,"peekSource",new Class<?>[]{int.class},id);
+        return item==null?null:(Rect)access.call(item,"getFrame");
+    }
+    private WindowEngine.Session convert()throws Exception{
+        Task task=new Task(lock);
+        task.page=config(1,SCREEN);
+        task.page.screenHeightDp=780;
+        task.page.screenLayout=Configuration.SCREENLAYOUT_SIZE_NORMAL|Configuration.SCREENLAYOUT_LONG_YES;
+        access.call(access.field(task.page,"windowConfiguration"),"setAppBounds",new Class<?>[]{Rect.class},new Rect(APP));
+        task.display.config=new Configuration(task.page);
+        task.bars=insets();
+        source(task.bars,7,WindowInsets.Type.statusBars(),new Rect(0,0,1080,79));
+        source(task.bars,8,WindowInsets.Type.navigationBars(),new Rect(0,2272,1080,2340));
+        source(task.bars,9,WindowInsets.Type.ime(),new Rect(0,1400,1080,2340));
+        Activity.top=new Activity(TIM,task);
+        Binder token=new Binder();
+        task.window=new Window(()->token,Activity.top);
+        WindowEngine.Session s=new WindowEngine.Session();
+        s.task=task;s.pkg=TIM;s.logicalShort=1080;
+        set(engine,"sessions",List.of(s));
+        synchronized(lock){
+            engine.captureFullscreenLayout(s);
+            assertNotNull(s.fullscreenLayout);
+            access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
+        }
+        return s;
+    }
+    private boolean shouldNotify(Configuration from,Configuration to)throws Exception{
+        Class<?> thread=Class.forName("android.app.ActivityThread");
+        var method=access.method(thread,"shouldReportChange",Configuration.class,Configuration.class,
+            Class.forName("android.window.SizeConfigurationBuckets"),int.class,boolean.class);
+        // TIM 4050 main Activity configChanges from its manifest.
+        return (boolean)method.invoke(null,from,to,null,0x40000da4,false);
+    }
+
+    @Test public void convertingTimKeepsPublicConfigurationAndWindowModeAcrossAllReports()throws Exception{
+        WindowEngine.Session s=convert();
+        Task task=(Task)s.task;
+        assertEquals(1080,s.placement.width());assertEquals(2340,s.placement.height());
+        assertTrue(s.placement.scale()<1f);
+        Rect forced=new Rect();
+        engine.bounds(task,forced);
+        assertEquals(SCREEN,forced);
+        var owner=engine.clientOwner(task.window.mClient);
+        var activity=engine.activityViewport(Activity.token);
+        var process=engine.recordViewport(Activity.top);
+        assertEquals(KEEP_FULLSCREEN,activity.viewport());
+        assertSame(s.fullscreenLayout,activity.layout());
+        assertEquals(owner,activity);assertEquals(activity,process);
+        Configuration previous=task.page,raw=config(5,forced);
+        Configuration old=config(5,TASK);
+        old.screenLayout=previous.screenLayout;
+        assertTrue(shouldNotify(previous,old));
+        assertTrue(shouldNotify(previous,policy.configuration(old,standalone("another.app"))));
+        Configuration original=new Configuration(raw);
+        Configuration client=policy.configuration(raw,activity);
+        assertEquals(1,mode(client));
+        assertEquals(APP,access.call(access.field(client,"windowConfiguration"),"getAppBounds"));
+        assertEquals(SCREEN,maxBounds(client));
+        assertFalse(shouldNotify(previous,client));
+        assertEquals(0,access.call(previous,"diffPublicOnly",new Class<?>[]{Configuration.class},client));
+        assertEquals(client,policy.processConfiguration(raw,process));
+        Object nativeResult=merged(raw,raw),mapped=policy.merged(nativeResult,owner);
+        assertEquals(client,access.call(mapped,"getGlobalConfiguration"));
+        assertEquals(client,access.call(mapped,"getOverrideConfiguration"));
+        assertEquals(original,access.call(nativeResult,"getOverrideConfiguration"));
+        assertEquals(original,raw);assertEquals(5,mode(raw));
+        assertSame(previous,policy.processConfiguration(previous,process));
+        assertSame(previous,policy.configuration(previous,activity));
+        assertFalse(shouldNotify(client,previous));
+    }
+
+    @Test public void androidApplicationReceivesRealChangesButNoResizeDuringConversion()throws Exception{
+        WindowEngine.Session session=convert();
+        var target=engine.recordViewport(Activity.top);
+        Configuration page=((Task)session.task).page;
+        List<Configuration> delivered=new ArrayList<>();
+        var observer=new android.app.Application(){
+            @Override public void onConfigurationChanged(Configuration config){
+                delivered.add(new Configuration(config));
+            }
+        };
+        // Use Android's process dispatch, with an isolated callback list instead of the test runner's.
+        Class<?> internal=Class.forName("android.app.ActivityThreadInternal");
+        Class<?> thread=Class.forName("android.app.ActivityThread");
+        Object current=access.method(thread,"currentActivityThread").invoke(null);
+        Object callbacks=java.lang.reflect.Proxy.newProxyInstance(internal.getClassLoader(),new Class<?>[]{internal},
+            (proxy,method,args)->{
+                if(method.getName().equals("collectComponentCallbacks"))return new ArrayList<>(List.of(observer));
+                method.setAccessible(true);
+                return method.invoke(current,args);
+            });
+        var ctor=Class.forName("android.app.ConfigurationController").getDeclaredConstructor(internal);
+        ctor.setAccessible(true);
+        Object controller=ctor.newInstance(callbacks);
+        var dispatch=access.method(controller.getClass(),"handleConfigurationChanged",Configuration.class);
+        access.call(controller,"setConfiguration",new Class<?>[]{Configuration.class},page);
+        Configuration raw=config(5,SCREEN);
+        dispatch.invoke(controller,policy.processConfiguration(raw,target));
+        assertTrue(delivered.isEmpty());
+        raw.fontScale=1.25f;
+        dispatch.invoke(controller,policy.processConfiguration(raw,target));
+        assertEquals(1,delivered.size());assertEquals(1.25f,delivered.get(0).fontScale,0f);
+        assertEquals(1,mode(delivered.get(0)));
+        dispatch.invoke(controller,raw);
+        assertEquals(2,delivered.size());assertEquals(5,mode(delivered.get(1)));
+    }
+
+    @Test public void keepLayoutStillForwardsLiveImeAndNeverEditsWindowManagerSources()throws Exception{
+        WindowEngine.Session s=convert();
+        Task task=(Task)s.task;
+        Object current=insets();
+        source(current,10,WindowInsets.Type.ime(),new Rect(100,1050,640,1370));
+        if(android.os.Build.VERSION.SDK_INT>=36)access.call(current,"setSeq",new Class<?>[]{int.class},17);
+        frame(task.bars,7).setEmpty(); // the capture must not alias the old WM state
+        s.frame="mini";s.placement=new Geometry.Placement(1080,2340,.5f,100,200);
+        var owner=engine.clientOwner(task.window.mClient);
+        Object client=engine.ownerInsets(owner,current);
+        assertEquals(SCREEN,access.call(client,"getDisplayFrame"));
+        assertEquals(new Rect(0,0,1080,79),frame(client,7));
+        assertEquals(new Rect(0,2272,1080,2340),frame(client,8));
+        assertNull(frame(client,9));
+        assertEquals(new Rect(0,1700,1080,2340),frame(client,10));
+        if(android.os.Build.VERSION.SDK_INT>=36)assertEquals(17,access.integer(client,"getSeq"));
+        assertNull(frame(current,7));
+        assertEquals(new Rect(100,1050,640,1370),frame(current,10));
+        frame(client,7).setEmpty();
+        Object next=engine.ownerInsets(owner,insets());
+        assertEquals(new Rect(0,0,1080,79),frame(next,7));
+        assertNull(frame(next,10));
+    }
+
+    @Test public void genuineSettingChangesRotationOtherAppsAndRestorationRemainIndependent()throws Exception{
+        WindowEngine.Session s=convert();
+        Task task=(Task)s.task;
+        var receiver=engine.activityViewport(Activity.token);
+        Configuration report=config(5,SCREEN);
+        report.fontScale=1.4f;report.uiMode=Configuration.UI_MODE_NIGHT_YES;
+        report.setLocale(java.util.Locale.forLanguageTag("ar"));
+        Configuration outgoing=policy.configuration(report,receiver);
+        assertEquals(1.4f,outgoing.fontScale,0f);assertEquals(report.uiMode,outgoing.uiMode);
+        assertEquals(report.getLocales(),outgoing.getLocales());
+        assertEquals(report.getLayoutDirection(),outgoing.getLayoutDirection());
+        Configuration partial=new Configuration();
+        assertSame(partial,policy.configuration(partial,receiver));
+        report.orientation=Configuration.ORIENTATION_LANDSCAPE;
+        assertSame(report,policy.configuration(report,receiver));
+        report.orientation=Configuration.ORIENTATION_PORTRAIT;
+        report.densityDpi=480;
+        assertSame(report,policy.configuration(report,receiver));
+        assertFalse(s.fullscreenLayout.matches(SCREEN,0,480,false));
+        assertFalse(s.fullscreenLayout.matches(SCREEN,0,450,true));
+        assertFalse(s.fullscreenLayout.matches(TASK,0,450,false));
+        Activity.top=new Activity("another.app",task);
+        assertNull(engine.activityViewport(Activity.token).layout());
+        assertNull(FullscreenLayout.capture(access,task,TIM));
+        Activity.top=task.window.mActivityRecord;
+        Window previous=task.window;
+        task.window=new Window(previous.mClient,null);
+        assertNull(engine.clientOwner(task.window.mClient).layout());
+        task.window=previous;
+        s.restoring=true;
+        assertNull(engine.activityViewport(Activity.token));assertNull(engine.recordViewport(Activity.top));
+        assertNull(engine.clientOwner(task.window.mClient));
+        s.restoring=false;
+        task.display.rotation=2;
+        access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
+        assertNull(s.fullscreenLayout);
+        assertEquals(1920,s.placement.height());
+        assertEquals(NATIVE,engine.activityViewport(Activity.token).viewport());
+    }
+
+    @Test public void captureSkipsNonFullscreenAndMissingWindows()throws Exception{
+        WindowEngine.Session s=convert();
+        Task task=(Task)s.task;
+        assertNull(FullscreenLayout.capture(access,task,"other.app"));
+        task.page=config(5,TASK);
+        assertNull(FullscreenLayout.capture(access,task,TIM));
+        task.page=config(1,SCREEN);task.window=null;
+        assertNull(FullscreenLayout.capture(access,task,TIM));
+    }
+
     @Test public void mergedTimResultKeepsGlobalAndOverrideWhileOrdinaryAppsUseLocalBounds()throws Exception{
         Configuration floating=config(5,TASK),global=config(1,SCREEN);
         Object nativeReport=merged(global,floating);
-        assertSame(nativeReport,policy.merged(nativeReport,WindowPolicy.viewport(TIM)));
-        Object other=policy.merged(nativeReport,WindowPolicy.viewport("com.tencent.mobileqq"));
+        assertSame(nativeReport,policy.merged(nativeReport,standalone(TIM)));
+        Object other=policy.merged(nativeReport,standalone("com.tencent.mobileqq"));
         Configuration local=(Configuration)access.call(other,"getOverrideConfiguration");
         assertEquals(1,mode(local));assertEquals(TASK,maxBounds(local));
         assertEquals(global,access.call(other,"getGlobalConfiguration"));
         assertEquals(floating,access.call(nativeReport,"getOverrideConfiguration"));
-        assertSame(global,policy.processConfiguration(global,LOCAL_FULLSCREEN));
-        assertEquals(1,mode(policy.processConfiguration(floating,LOCAL_FULLSCREEN)));
-        Configuration wechat=policy.configuration(floating,WindowPolicy.viewport("com.tencent.mm"));
+        assertSame(global,policy.processConfiguration(global,standalone("example.app")));
+        assertEquals(1,mode(policy.processConfiguration(floating,standalone("example.app"))));
+        Configuration wechat=policy.configuration(floating,standalone("com.tencent.mm"));
         assertEquals(5,mode(wechat));assertEquals(TASK,maxBounds(wechat));
         assertEquals(5,mode(floating));assertEquals(SCREEN,maxBounds(floating));
     }
@@ -177,16 +405,16 @@ public class ClientViewportTest {
         Binder client=new Binder();
         task.window=new Window(()->client,Activity.top);
         set(engine,"sessions",List.of(s));
-        assertEquals(NATIVE,engine.activityViewport(Activity.token));
+        assertEquals(NATIVE,engine.activityViewport(Activity.token).viewport());
         assertEquals(1,Activity.reads);
-        assertEquals(NATIVE,engine.recordViewport(Activity.top));
+        assertEquals(NATIVE,engine.recordViewport(Activity.top).viewport());
         var owner=engine.clientOwner(task.window.mClient());
         assertSame(s,owner.session());assertEquals(NATIVE,owner.viewport());
         assertNull(engine.clientOwner((IInterface)Binder::new));
         // Navigate into a non-TIM Activity in a TIM-rooted task.
         s.pkg=TIM;Activity.top=new Activity("another.app",task);
         task.window=new Window(()->client,Activity.top);
-        assertEquals(LOCAL_FULLSCREEN,engine.activityViewport(Activity.token));
+        assertEquals(LOCAL_FULLSCREEN,engine.activityViewport(Activity.token).viewport());
         assertEquals(LOCAL_FULLSCREEN,engine.clientOwner(task.window.mClient()).viewport());
         task.window=new Window(()->client,null);
         assertEquals(NATIVE,engine.clientOwner(task.window.mClient()).viewport());
@@ -196,6 +424,28 @@ public class ClientViewportTest {
         s.restoring=true;
         assertNull(engine.clientOwner(task.window.mClient()));
         assertNull(engine.activityViewport(Activity.token));
+    }
+
+    @Test public void retainedProcessTraceSharesTheActivityBudgetAndReportsBothModes()throws Exception{
+        convert();
+        var target=engine.recordViewport(Activity.top);
+        var lines=new ArrayList<String>();
+        EntryTrace trace=new EntryTrace(access,lines::add);
+        trace.attach(lock);
+        Configuration report=config(5,SCREEN),client=policy.processConfiguration(report,target);
+        trace.arm("other.app",1);
+        trace.process(Activity.top,report,client,target.viewport());
+        assertEquals(1,lines.size());
+        trace.arm(TIM,2);
+        trace.process(Activity.top,report,report,NATIVE);
+        trace.process(Activity.top,report,client,target.viewport());
+        assertEquals(3,lines.size());assertEquals(0,Activity.reads);
+        assertTrue(lines.get(2).contains("item=ConfigurationChangeItem arg=0 owned=true viewport=KEEP_FULLSCREEN"));
+        assertTrue(lines.get(2).contains("before={mode=5,"));
+        assertTrue(lines.get(2).contains("outgoing={mode=1,"));
+        for(int i=0;i<100;i++)trace.transaction(Activity.token,"ActivityConfigurationChangeItem",1,report,client,target.viewport());
+        assertEquals(102,lines.size());assertEquals(99,Activity.reads);
+        assertFalse(trace.active());
     }
 
     @Test public void nativeConfigurationTraceIsPackageScopedBoundedAndSkipsInactiveLookups()throws Exception{
@@ -227,7 +477,7 @@ public class ClientViewportTest {
         Activity.top=new Activity(TIM,new Task(lock));
         assertNull(engine.activityViewport(Activity.token));assertEquals(0,Activity.reads);
         engine.shareLaunch.set(new WindowEngine.ShareLaunch(Activity.top,null,null,null,false));
-        assertEquals(NATIVE,engine.activityViewport(Activity.token));
+        assertEquals(NATIVE,engine.activityViewport(Activity.token).viewport());
         assertNull(engine.activityViewport(new Binder()));
         engine.shareLaunch.set(new WindowEngine.ShareLaunch(Activity.top,null,null,null,true));
         assertNull(engine.activityViewport(Activity.token));

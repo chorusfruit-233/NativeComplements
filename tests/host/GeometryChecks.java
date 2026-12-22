@@ -3,6 +3,10 @@ package dev.local.sunwindowdemo;
 public final class GeometryChecks {
     static void check(boolean value,String why){if(!value)throw new AssertionError(why);}
     public static void main(String[] args){
+        Geometry.Placement retained=Geometry.place(1080,2340,false,0,79,1080,2272,34);
+        check(retained.width()==1080&&retained.height()==2340,"original TIM canvas");
+        check(retained.x()>=34&&retained.y()>=113&&retained.y()+2340*retained.scale()<=2238,"retained canvas fits");
+        check(Geometry.place(1080,false,0,79,1080,2272,34).height()==1920,"other apps keep 16:9");
         Geometry.Placement wider=Geometry.place(1200,true,0,0,5000,3000,32);
         check(Math.abs(wider.width()*wider.scale()-(5000-64)*.90f)<.01f,"wide landscape canvas reserves ten percent gesture feedback");
         Geometry.Placement taller=Geometry.place(1200,false,0,0,5000,3000,32);
