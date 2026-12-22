@@ -130,6 +130,12 @@ def verify_window_probes(probes, streams):
     assert calls["enforceInsetsPolicyForTarget"][-5:] == ["isFloating", "captionBar", "ime", "<init>", "set"]
     assert {"mSeq", "mSources", "mDisplayFrame"} <= set(fields["set"])
     assert calls["set"].index("removeAt") < calls["set"].index("put")
+    # A shell task can have a different live root. Check both accessors on this ROM.
+    for name, descriptor in (("getRootActivity", "(ZZ)"), ("topRunningActivity", "(Z)"), ("isRootOfTask", "(Z)")):
+        method, = methods[name]
+        assert method["name"] == ("getRootActivity" if name == "isRootOfTask" else name)
+        assert method["descriptor"] == descriptor + "Lcom/android/server/wm/ActivityRecord;"
+    assert fields["getRawInsetsState"] == ["mState"]
     assert calls["scheduleConfigurationChanged"][-1] == "scheduleTransactionItem"
     assert calls["dispatchConfiguration"][-1] == "scheduleClientTransactionItem"
     assert calls["applyTransform"][-4:] == ["setMatrix", "setWindowCrop", "setCornerRadius", "applyTransaction"]

@@ -10,6 +10,7 @@ import android.os.*;
 import android.util.AtomicFile;
 import android.view.Choreographer;
 import android.view.animation.PathInterpolator;
+import dev.local.sunwindowdemo.AndroidWindowAdmission.HostedRoot;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
@@ -139,7 +140,13 @@ final class WindowEngine {
     }
     private volatile Session active,pinned;
     private BackPreparation backPreparation;
-    private record BackPreparation(Object task,String token,TaskVisibilityGuard mask,TaskCover cover,IBinder lease){}
+    private record BackPreparation(Object task,String token,TaskVisibilityGuard mask,TaskCover cover,IBinder lease,HostedRoot hosted){}
+    private void checkHosted(HostedRoot hosted,Object task,String token)throws Exception{
+        if(hosted==null)return;
+        BackPreparation p=backPreparation;
+        if(p==null||p.hosted!=hosted||!p.token.equals(token)||p.lease!=uiLease
+            ||task!=a.focusedTask(root)||!hosted.matches(a,task))throw new IllegalStateException("托管页面已改变");
+    }
     private boolean prepareBack(int id,String pkg,String token,android.graphics.RectF pose,float radius,android.view.SurfaceControl leash){
         if(!entryReady()||lock==null||handler==null||context==null||!Wire.allowedPackage(pkg)||!Wire.validToken(token))return false;
         synchronized(lock){try{
@@ -148,7 +155,13 @@ final class WindowEngine {
                 ||screenBlocked())return false;
             Object task=find(id);if(task==null||task!=a.focusedTask(root)||sessionFor(task)!=null||a.integer(task,"getWindowingMode")!=1)return false;
             ComponentName component=(ComponentName)a.field(task,"realActivity");
-            if(component==null||!pkg.equals(component.getPackageName()))return false;
+            if(component==null)return false;
+            HostedRoot hosted=null;
+            if(!pkg.equals(component.getPackageName())){
+                hosted=AndroidWindowAdmission.hostedRoot(a,task,pkg);
+                if(hosted==null){log.accept("BACK_HOST_REJECTED task="+id);return false;}
+                log.accept("BACK_HOST_BOUND task="+id+" entry="+component.getPackageName()+" host="+pkg);
+            }
             cancelBackPreparation(null);
             Object parent=a.call(task,"getParent"),display=a.call(task,"getDisplayContent");
             Rect bounds=(Rect)a.call(display,"getBounds");
@@ -156,9 +169,9 @@ final class WindowEngine {
             // Apps without a Launcher back preview still morph from fullscreen.
             // Prepare the cover before native cancellation, preserving the same flash guard.
             RectF from=preview?new RectF(pose):new RectF(bounds);float corner=preview?radius:0;
-            TaskCover cover=new TaskCover(a,context,task,parent,pkg,from,from,corner,corner,1,false);
+            TaskCover cover=new TaskCover(a,context,task,parent,component.getPackageName(),from,from,corner,corner,1,false);
             TaskVisibilityGuard mask=cover.mask;
-            BackPreparation prepared=new BackPreparation(task,token,mask,cover,uiLease);backPreparation=prepared;
+            BackPreparation prepared=new BackPreparation(task,token,mask,cover,uiLease,hosted);backPreparation=prepared;
             mask.preserveBackdrop();
             a.call(root,"ensureActivitiesVisible");
             a.call(wms,"requestTraversal");
@@ -267,7 +280,7 @@ final class WindowEngine {
     static final class Session {
         Session returnTo;
         LaunchCoverFlow launchFlow;
-        boolean parked,restoreForeground,endOnClose,surfaceHidden;
+        boolean parked,restoreForeground,endOnClose,surfaceHidden,hosted;
         TaskVisibilityGuard startMask,rotationMask;
         TaskCover cover;boolean coverDrawn,coverFullscreen;
         final RotationGate rotation=new RotationGate();
@@ -418,7 +431,8 @@ final class WindowEngine {
         } catch (Exception e) { return "能力读取失败：" + FrameworkAccess.reason(e); }
     }
 
-    private void command(Intent i) {
+    private void command(Intent i){command(i,null);}
+    private void command(Intent i,HostedRoot hosted) {
         try {
             String op = i.getStringExtra("op");
             if(i.getIntExtra("protocol",0)==Wire.PROTOCOL&&i.hasExtra("hideRecents")){
@@ -462,7 +476,7 @@ final class WindowEngine {
                 refresh(s); note("CANVAS：逻辑画布已切换"); return;
             }
             if (!"START".equals(op)) return;
-            if(waitForRecovery(i,()->command(i)))return;
+            if(waitForRecovery(i,()->command(i,hosted)))return;
             requireUnlocked("先解锁屏幕");
             String pkg = i.getStringExtra("package"), token = i.getStringExtra("token");
             if (!Wire.allowedPackage(pkg) || !Wire.validToken(token)) throw new IllegalArgumentException("目标或标识不匹配");
@@ -474,13 +488,16 @@ final class WindowEngine {
             rememberOrientation(previous);
             Session s;
             synchronized (lock) {
-                Session retained=sessionFor(i.getIntExtra("taskId",-1)<0?a.focusedTask(root):find(i.getIntExtra("taskId",-1)));
+                Object target=i.getIntExtra("taskId",-1)<0?a.focusedTask(root):find(i.getIntExtra("taskId",-1));
+                checkHosted(hosted,target,token);
+                Session retained=sessionFor(target);
                 if(retained!=null){
-                    if(!presentExisting(retained,false)){if(waitStart(i))return;throw new EntryNotReady();}
+                    if(!presentExisting(retained,false)){if(waitStart(i,hosted))return;throw new EntryNotReady();}
                     completeOpen(i,true);return;
                 }
                 try{s = snapshot(i.getIntExtra("taskId", -1), pkg, token,i.getBooleanExtra("allowInheritedFreeform",false));}
-                catch(EntryNotReady pending){if(waitStart(i))return;throw pending;}
+                catch(EntryNotReady pending){if(waitStart(i,hosted))return;throw pending;}
+                s.hosted=hosted!=null;
                 if(i.hasExtra("entryBegan"))log.accept("ENTRY_READY task="+s.taskId+" waitedMs="+(SystemClock.elapsedRealtime()-i.getLongExtra("entryBegan",0)));
                 if(i.getBooleanExtra("morphEntry",false)){
                     s.landscape=WindowPolicy.currentLandscape(a.config(s.task,false).orientation,s.orientationRequest,s.landscape);
@@ -495,10 +512,11 @@ final class WindowEngine {
                 synchronized (lock) {
                     if (find(s.taskId) != s.task || !identity(s.task, s) || !lease.isBinderAlive())
                         throw new IllegalStateException("准备期间任务或控制进程已改变");
+                    checkHosted(hosted,s.task,token);
                     validate(s.task);
                     a.call(atm,"deferWindowLayout");
                     try {
-                        if(i.getBooleanExtra("morphEntry",false))captureFullscreenLayout(s);
+                        captureFullscreenLayout(s,i);
                         prepareGeometry(s); // Bounds hook must know the canvas before switching mode.
                         s.decoration=new TaskDecoration(a);
                         s.entering=true;s.transitioning=true;s.opacity=0;s.barAlpha=0;
@@ -772,7 +790,7 @@ final class WindowEngine {
                 dev.local.sunwindowdemo.features.iconlayers.IconAssets.started((String)a.field(record,"packageName"));
                 Object task=a.call(record,"getTask");Session s=sessionFor(task);
                 if(cleanup!=null){
-                    if(visible(s)&&!s.parked&&!s.restoring)cleanup.acquired(s.pkg,s.userId,s.uid);
+                    if(visible(s)&&!s.hosted&&!s.parked&&!s.restoring)cleanup.acquired(s.pkg,s.userId,s.uid);
                     else if(s==null&&task!=null&&a.bool(task,"isVisibleRequested")){
                         int uid=a.integer(record,"getUid");
                         cleanup.resumed((String)a.field(record,"packageName"),uid/100000,uid);
@@ -1052,6 +1070,12 @@ final class WindowEngine {
             if(fresh){
                 if(sessions.size()>=MAX_LINKED_TASKS)throw new IllegalStateException("关联小窗数量已达上限");
                 next=snapshot((Integer)a.field(target,"mTaskId"),component.getPackageName(),s.token,true);
+                // A notification trampoline can forward to a separate chat task after acquisition.
+                // This branch already verified the same user/display. Recheck geometry at activation.
+                if(s.fullscreenLayout!=null&&s.pkg.equals(next.pkg)&&next.pkg.equals(a.field(started,"packageName"))){
+                    next.fullscreenLayout=s.fullscreenLayout;
+                    next.landscape=next.fullscreenLayout.width>next.fullscreenLayout.height;
+                }
                 next.returnTo=s;
                 bindAndSave(next,s.lease);
                 created=next;
@@ -1139,7 +1163,7 @@ final class WindowEngine {
     private boolean presentExisting(Session next,boolean step)throws Exception{
         synchronized(lock){
             if(!live(next)||next.closing||next.fullTransition||next.returning||next.entering||next.transitioning||pendingStart!=null)return false;
-            if(cleanup!=null)cleanup.acquired(next.pkg,next.userId,next.uid);
+            if(cleanup!=null&&!next.hosted)cleanup.acquired(next.pkg,next.userId,next.uid);
             if(updateOrientation(next)&&visible(next))refresh(next);
             String target=WindowNavigation.wakeForm(next.frame,next.edgeHidden,step);
             if(visible(next)){
@@ -1174,7 +1198,7 @@ final class WindowEngine {
     private void activate(Session next,Geometry.Placement placement)throws Exception{
         if(recovering||next.restoring||!sessions.contains(next))throw new IllegalStateException("关联任务已退出");
         if(screenBlocked())throw new IllegalStateException("解锁后再切换小窗");
-        if(cleanup!=null)cleanup.acquired(next.pkg,next.userId,next.uid);
+        if(cleanup!=null&&!next.hosted)cleanup.acquired(next.pkg,next.userId,next.uid);
         next.screenSuspended=false;
         Session previous=active;
         boolean continuousDim=previous!=null&&previous!=next&&"normal".equals(previous.frame)&&"normal".equals(next.frame)
@@ -1732,14 +1756,14 @@ final class WindowEngine {
         EntryNotReady(){super(WindowAdmission.Rejection.WAIT.message);}
     }
     /** Only before lease/journal/task mutation; superseded requests never retry. */
-    private boolean waitStart(Intent request){
+    private boolean waitStart(Intent request,HostedRoot hosted){
         long now=SystemClock.elapsedRealtime(),began=request.getLongExtra("entryBegan",now);
         if(now-began>=1800)return false;
         if(!request.hasExtra("entryBegan"))log.accept("ENTRY_WAIT task="+request.getIntExtra("taskId",-1));
         Intent retry=new Intent(request).putExtra("entryBegan",began);long generation=openGeneration;
         handler.postDelayed(()->{
             if(generation!=openGeneration){cancelBackPreparation(retry.getStringExtra("token"));completeOpen(retry,false);return;}
-            command(retry);
+            command(retry,hosted);
         },32);
         return true;
     }
@@ -1821,12 +1845,16 @@ final class WindowEngine {
         safe.right=Math.min(safe.right,bounds.right-insets.right);safe.bottom=Math.min(safe.bottom,bounds.bottom-insets.bottom);
         return safe;
     }
-    void captureFullscreenLayout(Session s){
+    void captureFullscreenLayout(Session s,Intent request){
         if(!WindowPolicy.preserveFullscreen(s.pkg))return;
+        boolean notification=request.getBooleanExtra("notificationLaunch",false)
+            &&request.getBooleanExtra("launchDispatched",false);
+        if(!notification&&!request.getBooleanExtra("morphEntry",false))return;
         try{
-            s.fullscreenLayout=FullscreenLayout.capture(a,s.task,s.pkg);
+            s.fullscreenLayout=FullscreenLayout.capture(a,s.task,s.pkg,notification);
+            if(notification&&s.fullscreenLayout!=null)s.landscape=s.fullscreenLayout.width>s.fullscreenLayout.height;
             if(s.fullscreenLayout==null)log.accept("FULLSCREEN_LAYOUT_SKIP task="+s.taskId);
-            else log.accept("FULLSCREEN_LAYOUT_READY task="+s.taskId+" "+s.fullscreenLayout.description());
+            else log.accept("FULLSCREEN_LAYOUT_READY task="+s.taskId+" notification="+notification+" "+s.fullscreenLayout.description());
         }catch(Exception error){
             // Optional compatibility for an existing page must not block normal Freeform.
             s.fullscreenLayout=null;
@@ -2186,13 +2214,23 @@ final class WindowEngine {
         try{
             if(waitForRecovery(request,()->gestureStart(request)))return;
             if(normalOccupied())throw new IllegalStateException("默认窗已被占用");
+            Intent start=new Intent(request).putExtra("op","START").putExtra("morphEntry",true);
+            HostedRoot hosted;
             synchronized(lock){
                 Object task=find(request.getIntExtra("taskId",-1));
                 if(task==null)throw new IllegalStateException("手势任务已结束");
+                String token=request.getStringExtra("token"),pkg=request.getStringExtra("package");
+                BackPreparation prepared=backPreparation;
+                hosted=prepared!=null&&prepared.token.equals(token)?prepared.hosted:null;
                 ComponentName component=(ComponentName)a.field(task,"realActivity");
-                if(component==null||!component.getPackageName().equals(request.getStringExtra("package")))throw new IllegalStateException("手势任务已变化");
+                if(hosted!=null){
+                    checkHosted(hosted,task,token);
+                    if(!hosted.host().equals(pkg))throw new IllegalStateException("托管应用已改变");
+                    // Acquisition and recovery must continue using the original realActivity.
+                    start.putExtra("package",hosted.entry().getPackageName());
+                }else if(component==null||!component.getPackageName().equals(pkg))throw new IllegalStateException("手势任务已变化");
             }
-            command(new Intent(request).putExtra("op","START").putExtra("morphEntry",true));
+            command(start,hosted);
         }catch(Exception e){cancelBackPreparation(request.getStringExtra("token"));completeOpen(request,false);note("GESTURE_FAILED："+FrameworkAccess.reason(e));}
     }
     boolean owns(Object task) { Session s=sessionFor(task);return s!=null&&!s.restoring; }
@@ -2842,7 +2880,7 @@ final class WindowEngine {
         if (handler != null) handler.post(() -> { if (sessions.contains(s)) recover("适配异常：" + FrameworkAccess.reason(e)); });
     }
     private boolean continueHidden(Session s){
-        return continuationReady&&continuation!=null&&keepEdgeAwake&&visible(s)&&!s.restoring&&!s.closing&&!s.parked
+        return continuationReady&&continuation!=null&&keepEdgeAwake&&visible(s)&&!s.hosted&&!s.restoring&&!s.closing&&!s.parked
             &&!s.fullTransition&&!s.prioritySuspended&&s.edgeHidden&&"mini".equals(s.frame)&&s.uid>=10000
             &&s.lease!=null&&s.lease.isBinderAlive();
     }
@@ -3245,7 +3283,7 @@ final class WindowEngine {
             s.endOnClose=false;
             try{
                 // A different live window is an explicit reason to keep this UID running.
-                if(s.uid<10000||s.userId!=0||sessions.stream().anyMatch(other->other.uid==s.uid))continue;
+                if(s.hosted||s.uid<10000||s.userId!=0||sessions.stream().anyMatch(other->other.uid==s.uid))continue;
                 android.content.pm.ApplicationInfo info=context.getPackageManager().getApplicationInfo(s.pkg,0);
                 if(info.uid!=s.uid||(info.flags&android.content.pm.ApplicationInfo.FLAG_PERSISTENT)!=0)continue;
                 synchronized(lock){Object focused=a.focusedTask(root);Object top=focused==null?null:a.call(focused,"topRunningActivity");

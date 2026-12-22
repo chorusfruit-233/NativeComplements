@@ -1,5 +1,16 @@
 # 小窗：Hook、系统适配边界与决策／执行现状
 
+## 0.10.0 / code144 · 通知打开 TIM 和 Gemini 长侧滑
+
+用户确认 143 从全屏长侧滑转换 TIM 后可正常保持小窗，从通知打开仍会退出。通知沿用原始 PendingIntent，系统按发送方令牌和实际启动任务识别接收方。143 只在转换已显示页面时采样布局，通知走淡入路径，遗漏了这一步。
+
+- [WindowEngine](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowEngine.java>) 在通知已发送、目标已绑定后，为实际的 TIM 任务保留全屏布局。若落在原前台全屏任务，仍执行原生跳转。转发到同用户、同显示器的另一个 TIM 聊天任务时延续布局，重新核对旋转、尺寸和密度。
+- [FullscreenLayout](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/FullscreenLayout.java>) 优先读取页面数据。通知可能在主窗口创建前到达，遇到此情况从同一屏幕取系统栏来源。如页面尚无可用的全屏配置，使用该屏幕的全屏配置。保留即时键盘区域，拒绝其他包或不匹配的屏幕范围。
+- Gemini 的任务入口属于 `com.google.android.apps.bard`，前台页面和实际根页面均由 `com.google.android.googlequicksearchbox` 承载。[AndroidWindowAdmission](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/AndroidWindowAdmission.java>) 在系统锁内确认该页同时为顶层和根页面。仅对当前长侧滑绑定入口组件和宿主页。交接、重试及修改任务前再次验证焦点、页面、任务、手势令牌和控制连接。普通跨应用子页面不会获得此例外。
+- 恢复记录仍以原任务入口为准。此类宿主窗口不使用关闭时强停、延迟清理或边缘隐藏保活，以免误操作共享宿主。系统助手浮层、桌面及最近任务仍由系统处理。
+
+[通知配置测试](<../../app/src/test/java/dev/local/sunwindowdemo/ClientViewportTest.java>) · [宿主准入与手势测试](<../../app/src/test/java/dev/local/sunwindowdemo/AndroidWindowAdmissionTest.java>) · [设备验收](<../../DEVICE_ACCEPTANCE.md>)
+
 ## 0.10.0 / code143 · 保留 TIM 当前页面的全屏布局
 
 一加 6T 上，142 的 `ActivityConfigurationChangeItem` 显示 `viewport=NATIVE` 生效。TIM 收到原生 Freeform 模式和 1080 × 1920 的任务范围，最大范围仍是 1080 × 2340。窗口呈现约 351 ms 后，前台主进程退出，最新退出记录为 `SIGNALED / 9`。此前的 `UNDELIVERED BROADCAST` 属于另一个进程实例。用户确认系统分屏也会退出。两种路径都会切换多窗口配置，现有证据无法确定是谁发送了信号，也无法证明哪项变化导致退出。

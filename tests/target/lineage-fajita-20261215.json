@@ -338,6 +338,30 @@
       "descriptor": "(Z)Landroid/view/InsetsState;",
       "kind": "methods",
       "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/Task;",
+      "name": "getRootActivity",
+      "descriptor": "()Lcom/android/server/wm/ActivityRecord;",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/TaskFragment;",
+      "name": "topRunningActivity",
+      "descriptor": "()Lcom/android/server/wm/ActivityRecord;",
+      "kind": "methods",
+      "access_flags": 0
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityRecord;",
+      "name": "isRootOfTask",
+      "descriptor": "()Z",
+      "kind": "methods",
+      "access_flags": 0
     }
   ],
   "window_probes": [
@@ -473,6 +497,34 @@
       "name": "handleConfigurationChangedInner",
       "descriptor": "(Landroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;)V",
       "instruction_sha256": "eb4e15e1aa2b2b4ca9d75b41a7ea819bb52097ce1617887a2db8c5e742ee6656"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/Task;",
+      "name": "getRootActivity",
+      "descriptor": "()Lcom/android/server/wm/ActivityRecord;",
+      "instruction_sha256": "1af9709899f90528cd4c496c0a63660343d6d11dbd6b1ac61efe7419971ac182"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/TaskFragment;",
+      "name": "topRunningActivity",
+      "descriptor": "()Lcom/android/server/wm/ActivityRecord;",
+      "instruction_sha256": "ceb6dd0c68049cb441580531fb1b2b433897462f76cf25fc031a404b56192457"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/ActivityRecord;",
+      "name": "isRootOfTask",
+      "descriptor": "()Z",
+      "instruction_sha256": "f347bd317e4e63c575c6ec37f166b92072a43702673dae66f5aec6a26db70472"
+    },
+    {
+      "artifact": "services",
+      "owner": "Lcom/android/server/wm/InsetsStateController;",
+      "name": "getRawInsetsState",
+      "descriptor": "()Landroid/view/InsetsState;",
+      "instruction_sha256": "3c9ad0f8684aa6f8dc69bbeba09cd9b82ec0bc5c3f8dca23e6324f7b461aa112"
     }
   ]
 }

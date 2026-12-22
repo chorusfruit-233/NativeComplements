@@ -1,5 +1,6 @@
 package dev.local.sunwindowdemo;
 
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Rect;
@@ -59,7 +60,8 @@ public class ClientViewportTest {
         public void getStableRect(Rect out){out.set(APP);}
         public Configuration getConfiguration(){return config;}
         public Display getInsetsStateController(){return this;}
-        public Display getRawInsetsState(){return this;}
+        Object raw;
+        public Object getRawInsetsState(){return raw==null?this:raw;}
         public Insets calculateInsets(Rect bounds,Rect frame,int types,boolean ignore){return Insets.NONE;}
     }
     public record Activity(String packageName,Task task) {
@@ -221,7 +223,7 @@ public class ClientViewportTest {
         s.task=task;s.pkg=TIM;s.logicalShort=1080;
         set(engine,"sessions",List.of(s));
         synchronized(lock){
-            engine.captureFullscreenLayout(s);
+            engine.captureFullscreenLayout(s,new Intent().putExtra("morphEntry",true));
             assertNotNull(s.fullscreenLayout);
             access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
         }
@@ -355,7 +357,7 @@ public class ClientViewportTest {
         assertFalse(s.fullscreenLayout.matches(TASK,0,450,false));
         Activity.top=new Activity("another.app",task);
         assertNull(engine.activityViewport(Activity.token).layout());
-        assertNull(FullscreenLayout.capture(access,task,TIM));
+        assertNull(FullscreenLayout.capture(access,task,TIM,false));
         Activity.top=task.window.mActivityRecord;
         Window previous=task.window;
         task.window=new Window(previous.mClient,null);
@@ -372,14 +374,73 @@ public class ClientViewportTest {
         assertEquals(NATIVE,engine.activityViewport(Activity.token).viewport());
     }
 
+    private static Intent notification(){
+        return new Intent().putExtra("notificationLaunch",true).putExtra("launchDispatched",true);
+    }
+
+    @Test public void notificationUsesExistingChatPageOnlyAfterDispatch()throws Exception{
+        var s=convert();
+        Task task=(Task)s.task;
+        s.fullscreenLayout=null;
+        engine.captureFullscreenLayout(s,new Intent());
+        engine.captureFullscreenLayout(s,new Intent().putExtra("notificationLaunch",true));
+        assertNull(s.fullscreenLayout);
+        s.landscape=true;
+        engine.captureFullscreenLayout(s,notification());
+        assertFalse(s.landscape);
+        assertTrue(s.fullscreenLayout.description().contains("insets=window"));
+        var target=engine.activityViewport(Activity.token);
+        assertEquals(KEEP_FULLSCREEN,target.viewport());
+        Configuration client=policy.configuration(config(5,SCREEN),target);
+        assertFalse(shouldNotify(task.page,client));
+        assertEquals(1,mode(client));
+        assertEquals(client,policy.processConfiguration(config(5,SCREEN),target));
+    }
+
+    @Test public void notificationBeforeFirstWindowUsesDisplayBarsAndCurrentIme()throws Exception{
+        var s=convert();
+        Task task=(Task)s.task;
+        s.fullscreenLayout=null;
+        task.window=null;task.display.raw=task.bars;
+        task.page=new Configuration();
+        engine.captureFullscreenLayout(s,notification());
+        assertTrue(s.fullscreenLayout.description().contains("insets=display"));
+        Object current=insets();
+        source(current,10,WindowInsets.Type.ime(),new Rect(0,1500,1080,2340));
+        Object client=s.fullscreenLayout.insets(access,current);
+        assertEquals(new Rect(0,0,1080,79),frame(client,7));
+        assertNull(frame(client,9));assertNotNull(frame(client,10));
+        assertNull(frame(task.bars,10));
+        Configuration projected=policy.configuration(config(5,SCREEN),engine.activityViewport(Activity.token));
+        assertFalse(shouldNotify(task.display.config,projected));
+        assertEquals(1,mode(projected));
+        assertEquals(APP,access.call(access.field(projected,"windowConfiguration"),"getAppBounds"));
+    }
+
+    @Test public void notificationRejectsMismatchedDisplayOrUnrelatedActivity()throws Exception{
+        var s=convert();
+        Task task=(Task)s.task;
+        task.display.raw=task.bars;task.bars=insets();
+        var fallback=FullscreenLayout.capture(access,task,TIM,true);
+        assertTrue(fallback.description().contains("insets=display"));
+        assertNotNull(frame(fallback.insets(access,insets()),7));
+        task.window=null;task.display.raw=insets();
+        access.call(task.display.raw,"setDisplayFrame",new Class<?>[]{Rect.class},TASK);
+        assertNull(FullscreenLayout.capture(access,task,TIM,true));
+        task.display.raw=task.bars;
+        assertNotNull(FullscreenLayout.capture(access,task,TIM,true));
+        Activity.top=new Activity("another.app",task);
+        assertNull(FullscreenLayout.capture(access,task,TIM,true));
+    }
+
     @Test public void captureSkipsNonFullscreenAndMissingWindows()throws Exception{
         WindowEngine.Session s=convert();
         Task task=(Task)s.task;
-        assertNull(FullscreenLayout.capture(access,task,"other.app"));
+        assertNull(FullscreenLayout.capture(access,task,"other.app",false));
         task.page=config(5,TASK);
-        assertNull(FullscreenLayout.capture(access,task,TIM));
+        assertNull(FullscreenLayout.capture(access,task,TIM,false));
         task.page=config(1,SCREEN);task.window=null;
-        assertNull(FullscreenLayout.capture(access,task,TIM));
+        assertNull(FullscreenLayout.capture(access,task,TIM,false));
     }
 
     @Test public void mergedTimResultKeepsGlobalAndOverrideWhileOrdinaryAppsUseLocalBounds()throws Exception{

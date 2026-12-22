@@ -43,7 +43,8 @@ REQUIRED = {
     (PREFIX + "NativeBackTransitions;", "<init>"): {"mTransitions", "mBackTransitionHandler", "runOnIdle"},
     (PREFIX + "WindowPolicy;", "viewport"): {"com.tencent.mm"},
     (PREFIX + "WindowPolicy;", "preserveFullscreen"): {"com.tencent.tim"},
-    (PREFIX + "FullscreenLayout;", "capture"): {"getDisplayFrame", "getAppBounds", "findMainWindow", "getInsetsState"},
+    (PREFIX + "FullscreenLayout;", "capture"): {"getDisplayFrame", "getAppBounds", "findMainWindow", "getInsetsState", "getRawInsetsState"},
+    (PREFIX + "AndroidWindowAdmission$HostedRoot;", "matches"): {"getRootActivity", "topRunningActivity", "realActivity", "packageName"},
     (PREFIX + "FullscreenLayout;", "project"): {"setWindowingMode", "setAppBounds"},
     (PREFIX + "NotificationClickTargets;", "<init>"): {
         "run", "startPendingIntent", "f$0", "f$2", "f$3", "f$4", "f$5", "mDisplayId"},
@@ -67,6 +68,7 @@ RUNTIME_METHODS = {
     "core/LauncherHosts": {"isLauncher", "packageForProcess", "ownsUid", "broadcast"},
     "features/callblocking/CallFilteringCopy": {"copy", "response"},
     "WindowEngine": {"blockBackgroundTouch", "trackTouchGuard", "clientOwner", "activityViewport", "recordViewport", "ownerInsets", "idle", "mayAllowResize", "visibleFullscreen", "endClosedApplications"},
+    "AndroidWindowAdmission": {"hostedRoot", "validate", "snapshot"},
     "EntryTrace": {"process", "transaction"},
     "FullscreenLayout": {"capture", "matches", "project", "insets"},
     "ServerViewport": {"configuration", "processConfiguration", "merged", "mapInsets"},

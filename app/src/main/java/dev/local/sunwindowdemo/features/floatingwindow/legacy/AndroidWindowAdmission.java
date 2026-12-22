@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.os.UserHandle;
 
 /** Android task sampling and rollback snapshot only. Caller holds the WM lock; never mutates a task. */
 final class AndroidWindowAdmission {
@@ -18,6 +19,33 @@ final class AndroidWindowAdmission {
         if(rejection==null)return;
         if(rejection==WindowAdmission.Rejection.WAIT)throw new WindowEngine.EntryNotReady();
         throw new IllegalStateException(rejection.message);
+    }
+    /** Launcher shells can finish, leaving a host Activity as the live root of the same task.
+     * Bind both identities only for the short lifetime of an admitted long Back gesture. */
+    record HostedRoot(Object task,ComponentName entry,Object page,String host){
+        boolean matches(FrameworkAccess a,Object current)throws Exception{
+            if(current!=task)return false;
+            int uid=a.integer(page,"getUid");
+            return entry.equals(a.field(task,"realActivity"))
+                &&a.call(task,"topRunningActivity")==page&&a.call(task,"getRootActivity")==page
+                &&host.equals(a.field(page,"packageName"))&&!(Boolean)a.field(page,"finishing")
+                &&a.call(page,"getTask")==task&&uid>=10000
+                &&UserHandle.getUserHandleForUid(uid).equals(android.os.Process.myUserHandle())
+                &&(Integer)a.field(task,"mUserId")==0&&a.integer(task,"getActivityType")==1
+                &&a.integer(task,"getWindowingMode")==1&&a.bool(task,"isVisibleRequested");
+        }
+    }
+    private static boolean application(String pkg){
+        return Wire.allowedPackage(pkg)&&!Wire.PKG.equals(pkg)&&!BackBridge.PACKAGE.equals(pkg)
+            &&!dev.local.sunwindowdemo.core.LauncherHosts.isLauncher(pkg);
+    }
+    static HostedRoot hostedRoot(FrameworkAccess a,Object task,String host)throws Exception{
+        ComponentName entry=(ComponentName)a.field(task,"realActivity");
+        if(entry==null||entry.getPackageName().equals(host)||!application(entry.getPackageName())||!application(host))return null;
+        Object page=a.call(task,"topRunningActivity");
+        if(page==null)return null;
+        HostedRoot target=new HostedRoot(task,entry,page,host);
+        return target.matches(a,task)?target:null;
     }
     void validate(Object task,boolean allowTransition)throws Exception{
         require(WindowAdmission.opaque(a.forceOpaque(task)));

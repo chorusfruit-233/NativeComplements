@@ -332,6 +332,9 @@ public final class BackBridge extends XposedModule {
         if(task==null||task.topActivity==null)return false;
         String pkg=task.topActivity.getPackageName();
         if(!Wire.allowedPackage(pkg)||pkg.equals(Wire.PKG)||pkg.equals(PACKAGE)||dev.local.sunwindowdemo.core.LauncherHosts.isLauncher(pkg))return false;
+        ComponentName entry=task.baseIntent==null?null:task.baseIntent.getComponent();
+        // The host is checked by SystemUiHost. Respect the launcher shell's exclusion too.
+        if(entry!=null&&!pkg.equals(entry.getPackageName())&&new Config(context).blocked().contains(entry.getPackageName()))return false;
         s.task=task.taskId;s.pkg=pkg;
         // Synchronous admission prevents swallowing Back when the module rejects the request.
         Object callback=callbackField.get(owner);

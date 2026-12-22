@@ -1,28 +1,47 @@
 # 小窗设备验收要点
 
-## 0.10.0（143）一加 6T 与 TIM
+## 0.10.0（144）一加 6T、TIM 和 Gemini
 
-先还原当前小窗。已装 142 时，用同一类型的 143 调试签名包直接覆盖，保留设置。若仍在 141，参见[安装提示](<README.md>)。在 LSPosed 里只启用测试版本，不勾选 TIM。重启手机后确认小窗和长侧滑均已启用。应用首页只显示 0.10.0，可用下方第二行确认安装包的 versionCode 为 143。
+先还原当前小窗，选与 143 或 142 同类型的 APK 覆盖安装。在 LSPosed 中只启用一版，保留已有作用域，不额外勾选 TIM、Gemini 或 Google 应用。重启手机，确认小窗、通知小窗和长侧滑已开启。首页显示 0.10.0，可用下方命令查看 versionCode。
 
-1. 在 TIM 首页长侧滑并松手，停留至少 10 秒。确认仍是刚才的页面，能点按、滚动、拖动，无退出或重新加载。
-2. 从聊天页重复。输入一段无需发送的草稿，弹出和收起键盘，调整小窗大小，切换迷你窗，再还原全屏。检查草稿、输入框、首尾内容、触摸位置和返回是否正常。
-3. 再次转小窗后旋转屏幕，确认没有继续套用旧方向的尺寸。在 TIM 和浏览器之间打开链接、返回，再用其他应用长侧滑。若使用微信，复查其小窗布局。
-4. 另测关闭小窗、锁屏恢复和最近任务。完整版可复查通知、横屏双栏、桌面图标及来电拦截。此次修改不接管系统分屏。
+### TIM 通知点击
 
-若 TIM 仍退出，复现一次后立即在 Termux 的 root shell 中逐行粘贴下面的只读命令。只需对应时段的筛选结果，不需要完整日志、聊天内容或账号信息。
+1. 把 TIM 留在后台，在其他普通应用中点一条真实的 TIM 消息通知。确认小窗进入对应会话，停留至少 10 秒，无闪退、重载或重复跳转。下次冷启动时也复查一次。
+2. 在聊天页输入草稿，弹出和收起键盘，缩成迷你窗、展开并还原全屏。确认草稿、输入框和触摸位置正常，无需发送消息。
+3. 重新测试 TIM 首页和聊天页的长侧滑。若通知本来就跳回当前前台全屏任务，应保持系统原有的跳转方式。
+
+### Gemini 长侧滑
+
+1. 从桌面图标打开 Gemini 完整页面，侧边长滑并松手，确认小窗保留当前页面。检查键盘、迷你窗、返回全屏、最近任务和再次打开。无需提交内容。
+2. 确认其他应用内打开的跨包子页面没有被当作根页面。长按电源键唤出的助手浮层不属于本次转换范围。
+
+### Termux 只读检查
+
+若仍失败，复现一次后立即在 Termux 的 root shell 逐行运行。只需对应问题的筛选结果，无需完整应用日志、账号或消息内容。
 
 ```sh
 getprop ro.lineage.version
 for app in dev.nativecomplements.module dev.nativecomplements.window; do echo "$app"; dumpsys package "$app" | grep -m 1 'versionCode='; done
-logcat -b main -b system -b events -b crash -d -v threadtime -s SunWindowDemo5:I BackLong:I am_proc_died:I am_kill:I am_crash:I am_anr:I AndroidRuntime:E | grep -E 'FULLSCREEN_LAYOUT_|BACK_(ADMITTED|HANDOFF)|PRESENTED task=|ENTRY_LAYOUT_TX_CONFIG.*package=com\.tencent\.tim |(am_proc_died|am_kill|am_crash|am_anr|AndroidRuntime).*com\.tencent\.tim([ ,:]|$)' | tail -n 20
+```
+
+TIM 点通知后检查 `WINDOW_LAUNCH_BOUND` 和 `FULLSCREEN_LAYOUT_READY` 的任务号是否一致，后者应包含 `notification=true`。已有窗口通常显示 `insets=window`，冷启动可以显示 `insets=display`。
+
+```sh
+logcat -b main -b system -b events -b crash -d -v threadtime -s SunWindowDemo5:I am_proc_died:I am_kill:I am_crash:I am_anr:I AndroidRuntime:E | grep -E 'FULLSCREEN_LAYOUT_|PRESENTED task=|(WINDOW_LAUNCH_BOUND|NOTIFICATION_NATIVE_FOREGROUND|ENTRY_LAYOUT_TX_CONFIG|OPEN_FAILED|am_proc_died|am_kill|am_crash|am_anr|AndroidRuntime).*com\.tencent\.tim([ ,:：]|$)' | tail -n 20
 dumpsys activity exit-info com.tencent.tim | grep -F 'process=com.tencent.tim reason=' | head -n 2
 p=$(logcat -b events -d -v raw -s am_proc_died:I | grep -F ',com.tencent.tim,' | tail -n 1 | cut -d, -f2)
 [ -n "$p" ] && logcat -b main -b system -d -v threadtime -s Process:I | grep -F "Sending signal. PID: $p SIG: 9" | tail -n 3
 ```
 
-- `FULLSCREEN_LAYOUT_READY` 表示已记录全屏布局。核对同一任务的 `viewport=KEEP_FULLSCREEN`、`outgoing={mode=1`、原屏幕尺寸和可用区域。`ConfigurationChangeItem` 是应用进程的配置，`ActivityConfigurationChangeItem` 是页面的配置。系统可能只发送其中一项。
+- 核对同一任务的 `viewport=KEEP_FULLSCREEN`、`outgoing={mode=1`、原屏幕尺寸和可用区域。`ConfigurationChangeItem` 是应用进程的配置，`ActivityConfigurationChangeItem` 是页面的配置。系统可能只发送其中一项。
 - `FULLSCREEN_LAYOUT_SKIP` 或 `UNAVAILABLE` 表示本次未取得可用布局，`RELEASE` 表示屏幕条件已改变。此时 TIM 沿用原生窗口配置。
-- `PRESENTED` 只说明窗口已呈现。若出现 `SIGNALED` 和 `status=9`，比对同一时刻、同一主进程 PID 的退出和信号记录。最后两行用最近一次主进程死亡事件查找信号日志，有些信号发送路径不产生日志，空结果无法确定发送方。
+- 若出现 `SIGNALED` 和 `status=9`，比对同一时刻、同一主进程 PID 的退出和信号记录。有些信号发送路径不产生日志，空结果无法确定发送方。
+
+Gemini 长侧滑后查看 `BACK_HOST_BOUND`、`BACK_ADMITTED`、`BACK_HANDOFF` 和 `PRESENTED`。这些事件用于确认经过了哪些步骤，仍需检查实际操作是否正常。
+
+```sh
+logcat -b main -b system -d -v threadtime -s SunWindowDemo5:I BackLong:I | grep -E 'BACK_(HOST_|ARMED|PREPARE|ADMITTED|REJECTED|HANDOFF|CANCEL_|TRANSITION_)|GESTURE_FAILED|ENTRY_WAIT|BLOCKED|CONVERT_ORIENTATION|PRESENTED task=' | tail -n 20
+```
 
 ## 常规小窗场景
 

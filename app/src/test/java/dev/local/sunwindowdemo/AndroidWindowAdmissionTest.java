@@ -23,6 +23,7 @@ public class AndroidWindowAdmissionTest {
     static final Object LOCK=new Object();
     public static final class Atm { public boolean mSupportsMultiWindow=true,mSupportsFreeformWindowManagement=true; }
     public record Root(Task task) {
+        public Task focused(){return task;}
         public Task anyTaskForId(int id,int mode){return id==task.mTaskId&&mode==0?task:null;}
     }
     public static final class Display { public int mDisplayId;public Rect getBounds(){return new Rect(0,0,1200,2600);} }
@@ -39,6 +40,15 @@ public class AndroidWindowAdmissionTest {
         boolean transitioning;int reads;
         public boolean inTransition(Task task){assertTrue(Thread.holdsLock(LOCK));reads++;return transitioning;}
     }
+    public static final class Page {
+        final String packageName;
+        final Task task;
+        boolean finishing;
+        int uid=12345;
+        Page(Task task,String pkg){this.task=task;packageName=pkg;}
+        public int getUid(){return uid;}
+        public Task getTask(){return task;}
+    }
     public static final class Task {
         public final Animator mSurfaceAnimator=new Animator();
         public final TransitionController mTransitionController=new TransitionController();
@@ -54,7 +64,7 @@ public class AndroidWindowAdmissionTest {
         public boolean isAttached(){return true;}
         public Area getParent(){return area;}
         public Display getDisplayContent(){displayReads++;return display;}
-        public int getActivityType(){return 1;}
+        int activityType=1;public int getActivityType(){return activityType;}
         public int getRelativeDisplayRotation(){return relativeRotation;}
         public Area getDisplayArea(){return area;}
         public boolean supportsFreeformInDisplayArea(Area area){
@@ -63,7 +73,11 @@ public class AndroidWindowAdmissionTest {
         }
         public boolean isOverrideBoundsAllowed(){assertSame(this,candidate.get());return true;}
         public boolean isOverrideWindowingModeAllowed(){assertSame(this,candidate.get());return true;}
-        public Object topRunningActivity(){return null;}
+        Page topPage,rootPage;
+        boolean visible=true;
+        public Object topRunningActivity(){return topPage;}
+        public Object getRootActivity(){return rootPage;}
+        public boolean isVisibleRequested(){return visible;}
         public Intent getBaseIntent(){return new Intent();}
         public int getWindowingMode(){return mode;}
         public boolean isAlwaysOnTop(){return top;}
@@ -152,6 +166,95 @@ public class AndroidWindowAdmissionTest {
         assertEquals(5,a.integer(nativeConfig,"getWindowingMode"));assertEquals(new Rect(20,30,620,1030),a.call(nativeConfig,"getBounds"));
         try{synchronized(LOCK){adapter.snapshot(task,"example.app","token",false,null);}fail("cannot acquire unlinked native freeform");}
         catch(IllegalStateException error){assertEquals(WindowAdmission.Rejection.OWNERSHIP.message,error.getMessage());}
+    }
+
+    private static final String GEMINI="com.google.android.apps.bard";
+    private static final String GOOGLE="com.google.android.googlequicksearchbox";
+    private static Task hostedTask(ThreadLocal<Object> candidate){
+        Task task=new Task(candidate);
+        task.realActivity=new ComponentName(GEMINI,GEMINI+".shellapp.BardEntryPointActivity");
+        task.topPage=task.rootPage=new Page(task,GOOGLE);
+        return task;
+    }
+
+    @Test public void shellEntryAndLiveHostHaveSeparateIdentities()throws Exception{
+        Task task=hostedTask(new ThreadLocal<>());FrameworkAccess a=access();
+        var adapter=new AndroidWindowAdmission(a,new Atm(),task.candidate);
+        synchronized(LOCK){
+            var binding=AndroidWindowAdmission.hostedRoot(a,task,GOOGLE);
+            assertNotNull(binding);
+            assertTrue(binding.matches(a,task));
+            assertFalse(binding.matches(a,hostedTask(task.candidate)));
+            var snapshot=adapter.snapshot(task,binding.entry().getPackageName(),"token",false,null);
+            assertEquals(GEMINI,snapshot.pkg);
+            assertEquals(task.realActivity.flattenToString(),snapshot.component);
+            assertEquals(task.topPage.uid,snapshot.uid);
+            assertSame(task.topPage,snapshot.orientationActivity);
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GEMINI));
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,"other.host"));
+            try{adapter.snapshot(task,GOOGLE,"token",false,null);fail("ordinary request must still match the task");}
+            catch(IllegalStateException e){assertEquals(WindowAdmission.Rejection.IDENTITY.message,e.getMessage());}
+            task.topPage=task.rootPage=new Page(task,GOOGLE);
+            assertFalse(binding.matches(a,task));
+        }
+    }
+
+    @Test public void foreignChildOrSystemSurfaceCannotBeMistakenForHostedRoot()throws Exception{
+        Task task=hostedTask(new ThreadLocal<>());FrameworkAccess a=access();
+        synchronized(LOCK){
+            task.rootPage=new Page(task,GEMINI);
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            task.rootPage=task.topPage;
+            task.topPage.finishing=true;
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            task.topPage.finishing=false;task.topPage.uid=1000;
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            task.topPage.uid=1012345;
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            task.topPage.uid=12345;task.activityType=4;
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            task.activityType=1;task.mode=5;
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            task.mode=1;task.visible=false;
+            assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            task.visible=true;
+            for(String excluded:new String[]{"com.android.launcher3",Wire.PKG,BackBridge.PACKAGE}){
+                task.realActivity=new ComponentName(excluded,"Entry");
+                assertNull(AndroidWindowAdmission.hostedRoot(a,task,GOOGLE));
+            }
+        }
+    }
+
+    @Test public void longBackUsesBoundHostOnlyForSamePreparedPageAndToken()throws Exception{
+        FrameworkAccess a=access();
+        set(a,"lookup",Root.class.getMethod("anyTaskForId",int.class,int.class));
+        set(a,"focused",Root.class.getMethod("focused"));set(a,"nativeOverrideValidation",true);
+        var logs=new ArrayList<String>();WindowEngine engine=new WindowEngine(a,logs::add);
+        Field candidate=WindowEngine.class.getDeclaredField("resizeCandidate");candidate.setAccessible(true);
+        @SuppressWarnings("unchecked") Task task=hostedTask((ThreadLocal<Object>)candidate.get(engine));
+        task.mSurfaceAnimator.leashed=true;
+        Handler handler=new Handler(Looper.getMainLooper());
+        set(engine,"context",RuntimeEnvironment.getApplication());set(engine,"handler",handler);
+        set(engine,"lock",LOCK);set(engine,"root",new Root(task));set(engine,"atm",new Atm());
+        Binder lease=new Binder();set(engine,"uiLease",lease);set(engine,"attached",true);engine.preflightReady();
+        String token=Wire.token();
+        var ctor=Class.forName("dev.local.sunwindowdemo.WindowEngine$BackPreparation").getDeclaredConstructors()[0];
+        ctor.setAccessible(true);
+        var host=AndroidWindowAdmission.hostedRoot(a,task,GOOGLE);
+        set(engine,"backPreparation",ctor.newInstance(task,token,null,null,lease,host));
+        Method command=WindowEngine.class.getDeclaredMethod("command",Intent.class);command.setAccessible(true);
+        Intent request=new Intent().putExtra("op","GESTURE").putExtra("predictiveEntry",true).putExtra("protocol",Wire.PROTOCOL)
+            .putExtra("package",GOOGLE).putExtra("taskId",task.mTaskId);
+        try{
+            command.invoke(engine,request.putExtra("token",Wire.token()));
+            assertTrue(logs.toString(),logs.stream().anyMatch(line->line.contains("手势任务已变化")));
+            logs.clear();
+            command.invoke(engine,request.putExtra("token",token));
+            assertTrue(logs.toString(),logs.contains("ENTRY_WAIT task="+task.mTaskId));
+            task.topPage=task.rootPage=new Page(task,GOOGLE);
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(35));
+            assertTrue(logs.toString(),logs.stream().anyMatch(line->line.contains("托管页面已改变")));
+        }finally{handler.removeCallbacksAndMessages(null);}
     }
 
     @Test public void api35LongBackUsesReadyBackendAndNativeAdmission()throws Exception {
