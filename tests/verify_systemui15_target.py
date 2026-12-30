@@ -14,7 +14,7 @@ from verify_navbar_target import VIEW_CAPTURE, VIEW_PARAMS, WINDOW_MANAGER, chec
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA256 = "9b922ad353ddab0c2a286804e4960f7d17fc9d82c8767434553645fdb9619f0c"
-FAJITA_DECEMBER = ROOT / "tests/target/lineage-fajita-20261215.json"
+FAJITA_BUILDS = ("20261215", "20261229")
 EDGE = "Lcom/android/systemui/navigationbar/gestural/"
 HANDLER = EDGE + "EdgeBackGestureHandler;"
 PANEL_CONTROLLER = EDGE + "BackPanelController;"
@@ -137,8 +137,10 @@ FIELDS = {
 def verify(apk):
     targets = {
         SHA256: "draft _15.apk / fajita 20261110",
-        json.loads(FAJITA_DECEMBER.read_text(encoding="utf-8"))["artifacts"]["systemui"]["sha256"]: "fajita 20261215",
     }
+    for build in FAJITA_BUILDS:
+        path = ROOT / f"tests/target/lineage-fajita-{build}.json"
+        targets[json.loads(path.read_text(encoding="utf-8"))["artifacts"]["systemui"]["sha256"]] = f"fajita {build}"
     label = targets.get(hashlib.sha256(apk.read_bytes()).hexdigest())
     assert label, "unknown Android 15 SystemUI APK SHA256"
     source = (ROOT / "app/src/main/java/dev/local/sunwindowdemo/features/shade/LandscapeShade.java").read_text()

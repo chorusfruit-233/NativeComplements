@@ -15,14 +15,14 @@ final class FullscreenLayout {
     private final int rotation,density,widthDp,heightDp,smallestDp,screenLayout;
     private final Rect appBounds;
     private final Object bars;
-    private final boolean displayInsets,portraitNotification;
+    private final boolean displayInsets,portraitLaunch;
 
-    private FullscreenLayout(Configuration config,Rect display,Rect appBounds,int rotation,Object bars,boolean displayInsets,boolean portraitNotification){
+    private FullscreenLayout(Configuration config,Rect display,Rect appBounds,int rotation,Object bars,boolean displayInsets,boolean portraitLaunch){
         width=display.width();height=display.height();this.rotation=rotation;
         density=config.densityDpi;widthDp=config.screenWidthDp;heightDp=config.screenHeightDp;
         smallestDp=config.smallestScreenWidthDp;screenLayout=config.screenLayout;
         this.appBounds=new Rect(appBounds);this.bars=bars;this.displayInsets=displayInsets;
-        this.portraitNotification=portraitNotification;
+        this.portraitLaunch=portraitLaunch;
     }
 
     private static boolean usable(FrameworkAccess a,Configuration config,Rect frame)throws Exception{
@@ -34,7 +34,7 @@ final class FullscreenLayout {
     }
 
     /** Called under the WM lock before changing the windowing mode of the bound task. */
-    static FullscreenLayout capture(FrameworkAccess a,Object task,String pkg,boolean notification)throws Exception{
+    static FullscreenLayout capture(FrameworkAccess a,Object task,String pkg,boolean launched)throws Exception{
         if(!WindowPolicy.preserveFullscreen(pkg))return null;
         Object activity=a.call(task,"topRunningActivity");
         if(activity==null||!pkg.equals(a.field(activity,"packageName")))return null;
@@ -42,19 +42,19 @@ final class FullscreenLayout {
         Rect frame=(Rect)a.call(display,"getBounds");
         int rotation=a.integer(display,"getRotation");
         if(frame.left!=0||frame.top!=0||frame.isEmpty()||rotation<0)return null;
-        if(notification&&frame.width()>frame.height()){
-            // The notification trampoline may not have a window yet. Ask the same display
+        if(launched&&frame.width()>frame.height()){
+            // A panel launch or notification may not have a window yet. Ask the same display
             // for its natural portrait layout without rotating the foreground application.
             if(!WindowPolicy.landscape(a.integer(activity,"getRequestedOrientation"),false)){
-                FullscreenLayout portrait=portraitNotification(a,display,frame);
+                FullscreenLayout portrait=portraitLaunch(a,display,frame);
                 if(portrait!=null)return portrait;
             }
         }
         Configuration config=a.config(activity,false);
         boolean pageReady=usable(a,config,frame);
         if(!pageReady){
-            // A notification can be bound before its chat page has resolved its override.
-            if(!notification)return null;
+            // A background launch may be bound before the page has resolved its override.
+            if(!launched)return null;
             config=a.config(display,false);
             if(!usable(a,config,frame))return null;
         }
@@ -64,11 +64,11 @@ final class FullscreenLayout {
         Object window=pageReady?a.call(activity,"findMainWindow",new Class<?>[]{boolean.class},false):null;
         Object state=window==null?null:a.call(window,"getInsetsState");
         boolean displayInsets=state==null||!frame.equals(a.call(state,"getDisplayFrame"))
-            ||notification&&a.integer(state,"sourceSize")==0;
+            ||launched&&a.integer(state,"sourceSize")==0;
         if(displayInsets){
             // setAvoidMoveToFront can leave the newly started Activity without an app window.
             // Waiting for it to draw would deadlock the open. Sample this display's bars only.
-            if(!notification)return null;
+            if(!launched)return null;
             state=a.call(a.call(display,"getInsetsStateController"),"getRawInsetsState");
             if(state==null||!frame.equals(a.call(state,"getDisplayFrame")))return null;
         }
@@ -77,12 +77,12 @@ final class FullscreenLayout {
         a.call(selected,"set",new Class<?>[]{type,int.class},state,BARS);
         Object bars=type.getDeclaredConstructor(type,boolean.class).newInstance(selected,true);
         return new FullscreenLayout(config,frame,app,rotation,bars,displayInsets,
-            notification&&rotation==0&&frame.width()<frame.height());
+            launched&&rotation==0&&frame.width()<frame.height());
     }
 
     // DisplayContent's two-argument overload fills a caller-owned Configuration.
     // The one-argument overload mutates live display state and must never be used here.
-    private static FullscreenLayout portraitNotification(FrameworkAccess a,Object display,Rect physical)throws Exception{
+    private static FullscreenLayout portraitLaunch(FrameworkAccess a,Object display,Rect physical)throws Exception{
         Configuration config=new Configuration(a.config(display,false));
         a.call(display,"computeScreenConfiguration",new Class<?>[]{Configuration.class,int.class},config,0);
         Rect frame=new Rect(0,0,physical.height(),physical.width());
@@ -100,7 +100,7 @@ final class FullscreenLayout {
     }
 
     String description(){
-        return "canvas="+width+"x"+height+" app="+appBounds+" dp="+widthDp+"x"+heightDp+" dpi="+density+" insets="+(displayInsets?"display":"window")+" portraitNotification="+portraitNotification;
+        return "canvas="+width+"x"+height+" app="+appBounds+" dp="+widthDp+"x"+heightDp+" dpi="+density+" insets="+(displayInsets?"display":"window")+" portraitLaunch="+portraitLaunch;
     }
 
     boolean sameFrame(Rect frame){
@@ -108,11 +108,11 @@ final class FullscreenLayout {
     }
 
     boolean acceptsFrame(Rect frame){
-        return sameFrame(frame)||portraitNotification&&frame.left==0&&frame.top==0&&frame.right==height&&frame.bottom==width;
+        return sameFrame(frame)||portraitLaunch&&frame.left==0&&frame.top==0&&frame.right==height&&frame.bottom==width;
     }
 
     boolean matches(Rect display,int currentRotation,int dpi,boolean landscape){
-        return (rotation==currentRotation||portraitNotification&&currentRotation>=0&&currentRotation<=3)
+        return (rotation==currentRotation||portraitLaunch&&currentRotation>=0&&currentRotation<=3)
             &&density==dpi&&landscape==(width>height)&&acceptsFrame(display);
     }
 
@@ -125,14 +125,14 @@ final class FullscreenLayout {
         Rect maximum=(Rect)a.call(wc,"getMaxBounds");
         if(!bounds.isEmpty()&&!acceptsFrame(bounds)||!maximum.isEmpty()&&!acceptsFrame(maximum)
             ||original.densityDpi!=0&&original.densityDpi!=density)return original;
-        if(!portraitNotification&&(original.orientation!=0&&(original.orientation==Configuration.ORIENTATION_LANDSCAPE)!=(width>height)
+        if(!portraitLaunch&&(original.orientation!=0&&(original.orientation==Configuration.ORIENTATION_LANDSCAPE)!=(width>height)
             ||currentRotation>=0&&currentRotation!=rotation))return original;
         Configuration copy=new Configuration(original);
         copy.screenWidthDp=widthDp;copy.screenHeightDp=heightDp;copy.smallestScreenWidthDp=smallestDp;
         int direction=Configuration.SCREENLAYOUT_LAYOUTDIR_MASK;
         copy.screenLayout=(screenLayout&~direction)|(original.screenLayout&direction);
         Object mapped=a.field(copy,"windowConfiguration");
-        if(portraitNotification){
+        if(portraitLaunch){
             copy.orientation=Configuration.ORIENTATION_PORTRAIT;
             Rect portrait=new Rect(0,0,width,height);
             a.call(mapped,"setBounds",new Class<?>[]{Rect.class},portrait);
@@ -150,7 +150,7 @@ final class FullscreenLayout {
         Class<?> type=current.getClass();
         Object merged=type.getDeclaredConstructor().newInstance();
         Class<?>[] params={type,int.class};
-        if(portraitNotification&&!sameFrame((Rect)a.call(current,"getDisplayFrame"))){
+        if(portraitLaunch&&!sameFrame((Rect)a.call(current,"getDisplayFrame"))){
             // set(state,types) also copies display geometry. Apply the simulated frame
             // last, but retain the real sequence and the current keyboard source.
             a.call(merged,"set",params,current,WindowInsets.Type.ime());

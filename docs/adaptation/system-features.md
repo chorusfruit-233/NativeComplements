@@ -1,5 +1,9 @@
 # 系统功能接入与适配边界（非小窗主体）
 
+## 0.10.0 / code147 · 一加 6T（fajita）
+
+2026-12-30 核对[官方构建列表](https://download.lineageos.org/devices/fajita/builds)，最新构建为 LineageOS 22.2 / 20261229，Android 15，API 35。已验证[本次 OTA 与六个组件的 SHA-256](<../../tests/target/lineage-fajita-20261229.json>)。该版 framework.jar、services.jar 与 20261215 完全相同，四个 APK 的摘要有变化。[整包验证](<../../tests/verify_lineage_fajita_target.py>) 依据系统版本选择整套文件，复核 492 个成员、36 + 31 条方法指令流与清单。[SystemUI 检查](<../../tests/verify_systemui15_target.py>) 另核对 126 个成员和关键调用。真机运行效果待验证。
+
 ## 0.10.0 / code146 · 一加 6T（fajita）
 
 对照 LineageOS 22.2 / 20261215 的[目标清单](<../../tests/target/lineage-fajita-20261215.json>)复核六个系统组件、492 个精确成员和 36 + 31 条方法指令流。新增核对任务选择和启动许可的顺序、页面栈重置、启动结果以及最近任务前置路径。两版作用域不变，运行时效果仍待[设备验证](<../../DEVICE_ACCEPTANCE.md>)。

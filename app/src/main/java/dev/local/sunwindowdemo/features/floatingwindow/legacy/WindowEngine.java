@@ -498,6 +498,7 @@ final class WindowEngine {
             Session displaced=normalOccupied()?active:null;
             rememberOrientation(previous);
             Session s;
+            boolean timPanel;
             synchronized (lock) {
                 Object target=i.getIntExtra("taskId",-1)<0?a.focusedTask(root):find(i.getIntExtra("taskId",-1));
                 checkHosted(hosted,target,token);
@@ -509,6 +510,17 @@ final class WindowEngine {
                 try{s = snapshot(i.getIntExtra("taskId", -1), pkg, token,i.getBooleanExtra("allowInheritedFreeform",false));}
                 catch(EntryNotReady pending){if(waitStart(i,hosted))return;throw pending;}
                 s.hosted=hosted!=null;
+                timPanel=panelLayoutRequired(s,i);
+                if(timPanel){
+                    // A package launch with avoidMoveToFront can still be resolving its
+                    // top activity. Retry START before registering a lease or saving the
+                    // task. Never resend MAIN or expose a temporary 16:9 Freeform canvas.
+                    captureFullscreenLayout(s,i);
+                    if(s.fullscreenLayout==null){
+                        if(waitStart(i,hosted))return;
+                        throw new IllegalStateException("TIM 全屏布局尚未就绪");
+                    }
+                }
                 if(i.hasExtra("entryBegan"))log.accept("ENTRY_READY task="+s.taskId+" waitedMs="+(SystemClock.elapsedRealtime()-i.getLongExtra("entryBegan",0)));
                 if(i.getBooleanExtra("morphEntry",false)){
                     s.landscape=WindowPolicy.currentLandscape(a.config(s.task,false).orientation,s.orientationRequest,s.landscape);
@@ -527,8 +539,12 @@ final class WindowEngine {
                     validate(s.task);
                     a.call(atm,"deferWindowLayout");
                     try {
-                        captureFullscreenLayout(s,i);
+                        // A TIM trampoline can hand off to the chat page during the journal write.
+                        // Re-sample a changed page under the same lock as the mode switch.
+                        if(!timPanel||s.orientationActivity!=a.call(s.task,"topRunningActivity"))captureFullscreenLayout(s,i);
                         prepareGeometry(s); // Bounds hook must know the canvas before switching mode.
+                        if(timPanel&&s.fullscreenLayout==null)
+                            throw new IllegalStateException("TIM 页面或屏幕布局已改变");
                         s.decoration=new TaskDecoration(a);
                         s.entering=true;s.transitioning=true;s.opacity=0;s.barAlpha=0;
                         if(displaced!=null){
@@ -676,13 +692,13 @@ final class WindowEngine {
                         }
                     },handler,options);
                     if(result<0||result>3)throw new IllegalStateException("快捷功能启动未获系统接受，result="+result);
-                    request.putExtra("launchDispatched",true);
                 }else{
                     Intent launch=context.getPackageManager().getLaunchIntentForPackage(pkg);
                     if(launch==null)throw new IllegalStateException("没有启动入口");
                     if(id>=0)a.call(options,"setLaunchTaskId",new Class<?>[]{int.class},id);
                     context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),options.toBundle());
                 }
+                request.putExtra("launchDispatched",true);
                 handler.postDelayed(()->open(request,attempt+1),32);return;
             }
             if(shortcut){
@@ -1923,20 +1939,30 @@ final class WindowEngine {
         safe.right=Math.min(safe.right,bounds.right-insets.right);safe.bottom=Math.min(safe.bottom,bounds.bottom-insets.bottom);
         return safe;
     }
+    private static boolean panelLayoutRequired(Session s,Intent request){
+        // OPEN from the corner panel/fan dispatches the package launcher directly.
+        // Foreground conversions and delegated shortcuts follow their own paths.
+        return WindowPolicy.preserveFullscreen(s.pkg)&&request.getBooleanExtra("launchDispatched",false)
+            &&!request.hasExtra("shortcutLaunch")&&!request.getBooleanExtra("notificationLaunch",false)
+            &&!request.getBooleanExtra("morphEntry",false)&&s.pkg.equals(request.getStringExtra("package"))
+            &&s.taskId>=0&&request.getIntExtra("taskId",-1)==s.taskId;
+    }
     void captureFullscreenLayout(Session s,Intent request){
         if(!WindowPolicy.preserveFullscreen(s.pkg))return;
         boolean notification=request.getBooleanExtra("notificationLaunch",false)
             &&request.getBooleanExtra("launchDispatched",false);
-        if(!notification&&!request.getBooleanExtra("morphEntry",false))return;
+        boolean panel=panelLayoutRequired(s,request);
+        boolean launched=notification||panel;
+        if(!launched&&!request.getBooleanExtra("morphEntry",false))return;
         try{
-            s.fullscreenLayout=FullscreenLayout.capture(a,s.task,s.pkg,notification);
-            if(notification&&s.fullscreenLayout!=null)s.landscape=s.fullscreenLayout.width>s.fullscreenLayout.height;
-            if(s.fullscreenLayout==null)log.accept("FULLSCREEN_LAYOUT_SKIP task="+s.taskId);
-            else log.accept("FULLSCREEN_LAYOUT_READY task="+s.taskId+" notification="+notification+" "+s.fullscreenLayout.description());
+            s.fullscreenLayout=FullscreenLayout.capture(a,s.task,s.pkg,launched);
+            if(launched&&s.fullscreenLayout!=null)s.landscape=s.fullscreenLayout.width>s.fullscreenLayout.height;
+            if(s.fullscreenLayout!=null)log.accept("FULLSCREEN_LAYOUT_READY task="+s.taskId+" notification="+notification
+                +" panel="+panel+" "+s.fullscreenLayout.description());
+            else if(!panel||!request.hasExtra("entryBegan"))log.accept("FULLSCREEN_LAYOUT_SKIP task="+s.taskId+" panel="+panel);
         }catch(Exception error){
-            // Optional compatibility for an existing page must not block normal Freeform.
             s.fullscreenLayout=null;
-            log.accept("FULLSCREEN_LAYOUT_UNAVAILABLE task="+s.taskId+" "+FrameworkAccess.reason(error));
+            if(!panel||!request.hasExtra("entryBegan"))log.accept("FULLSCREEN_LAYOUT_UNAVAILABLE task="+s.taskId+" panel="+panel+" "+FrameworkAccess.reason(error));
         }
     }
     private void prepareGeometry(Session s) throws Exception {

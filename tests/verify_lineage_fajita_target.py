@@ -18,6 +18,7 @@ from verify_navbar_target import dex_views
 
 SPEC = Path(__file__).resolve().parent / "target/lineage-fajita-20261110.json"
 DECEMBER = SPEC.with_name("lineage-fajita-20261215.json")
+DECEMBER_29 = SPEC.with_name("lineage-fajita-20261229.json")
 
 
 def sha256(path):
@@ -36,6 +37,15 @@ def load_spec(root):
     if framework == base["artifacts"]["framework"]["sha256"]:
         return base
     assert framework == update["artifacts"]["framework"]["sha256"], "unknown fajita framework.jar"
+    # 12/15 and 12/29 share the framework and services binaries. Select the
+    # complete artifact set by build.prop before verifying every file and stream.
+    props = (root / "system/build.prop").read_text(encoding="utf-8").splitlines()
+    latest = json.loads(DECEMBER_29.read_text(encoding="utf-8"))
+    if "ro.lineage.version=" + latest["build_properties"]["ro.lineage.version"] in props:
+        for label in ("framework", "services"):
+            assert latest["artifacts"][label] == update["artifacts"][label], label
+        for name in ("target", "artifacts", "rom", "build_properties"):
+            update[name] = latest[name]
     assert base["artifacts"].keys() == update["artifacts"].keys()
     # DEX index renumbering can change raw code units. Keep the exact symbolic calls,
     # field accesses, declared members, flags and inheritance from the first build.

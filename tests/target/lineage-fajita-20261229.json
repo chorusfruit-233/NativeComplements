@@ -1,0 +1,41 @@
+{
+  "target": "LineageOS 22.2 / fajita / 2026-12-29 / Android 15 API35",
+  "rom": {
+    "url": "https://mirrorbits.lineageos.org/full/fajita/20261229/lineage-22.2-20261229-nightly-fajita-signed.zip",
+    "sha256": "738cc81959ebfe07416cf38fc6e9d7437ae05385e3b625f3208f2870bc538777",
+    "checksum_source": "https://download.lineageos.org/api/v2/devices/fajita/builds"
+  },
+  "build_properties": {
+    "ro.lineage.device": "fajita",
+    "ro.lineage.version": "22.2-20261229-NIGHTLY-fajita",
+    "ro.build.version.sdk": "35",
+    "ro.build.version.security_patch": "2026-12-01",
+    "ro.build.version.incremental": "e560d8198d"
+  },
+  "artifacts": {
+    "framework": {
+      "path": "system/framework/framework.jar",
+      "sha256": "f0d484640b480d65e0599d4f0eb820ce3850cea3bfca075db544c83589209db4"
+    },
+    "services": {
+      "path": "system/framework/services.jar",
+      "sha256": "7b1ce495708c93bcc66511dcfefe0b6d1630d785b353b098b8185c788a8c4fad"
+    },
+    "launcher": {
+      "path": "system/system_ext/priv-app/TrebuchetQuickStep/TrebuchetQuickStep.apk",
+      "sha256": "b413374f3eb89a0b06a4c77e3f2acbe9db813ad20a7913e7397b493c71f0b823"
+    },
+    "telecom": {
+      "path": "system/priv-app/Telecom/Telecom.apk",
+      "sha256": "40b28c1de21db491c7c0d985e59626d6d335ed704f8b34d5c40a09abbeaa025b"
+    },
+    "systemui": {
+      "path": "system/system_ext/priv-app/SystemUI/SystemUI.apk",
+      "sha256": "51cb0fbcbed0f4e3ab49e9c96f6498eaf70cc796447442430131f3c6da5067ad"
+    },
+    "resources": {
+      "path": "system/framework/framework-res.apk",
+      "sha256": "2745983512df5a30f981b95987c7286424146a8fe0477d81872f6ec6fc6b3a3f"
+    }
+  }
+}

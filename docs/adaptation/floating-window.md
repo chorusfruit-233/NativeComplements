@@ -1,5 +1,14 @@
 # 小窗：Hook、系统适配边界与决策／执行现状
 
+## 0.10.0 / code147 · 斜滑面板和扇区打开 TIM
+
+146 在 TIM 已经全屏显示时可以采样当前页面，从通知进入时也有专门处理。斜滑面板和扇区经 [SystemUiHost](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/SystemUiHost.java>) 调用 `Wire.openApp`，应用未在前台时走普通包启动。旧逻辑遗漏了这一路。在 1080 × 2340、450 dpi 的测试配置下，旧版冷启动和后台唤回均得到 1080 × 1920 的画布。此差异已复现，进程退出原因还需真机日志确认。
+
+- [WindowEngine](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowEngine.java>) 在系统启动调用返回后记录已分发。仅在包名、目标任务号和顶层 TIM 页面匹配时保留布局。前台直接转换、通知、快捷建议和已有小窗复用保留各自入口。
+- [FullscreenLayout](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/FullscreenLayout.java>) 优先使用可用的页面配置和窗口系统栏。首窗尚未绘制时从当前显示器取值。横屏下的竖屏页面沿用通知路径的竖屏配置和系统栏模拟，保留实时输入法。尺寸由系统提供。
+- 采样失败时在保存恢复记录之前，沿用最长 1.8 秒的任务等待时间，只重试转换。若顶层页面在写入期间变化，则再次采样。仍无有效布局就停止转换，避免短暂切到默认画布。
+- [配置测试](<../../app/src/test/java/dev/local/sunwindowdemo/ClientViewportTest.java>) 涵盖 Android 15 和 16、首次启动、后台页面、左右横屏、键盘、非目标页面与未分发请求。[启动测试](<../../app/src/test/java/dev/local/sunwindowdemo/AndroidWindowAdmissionTest.java>) 验证页面迟迟未出现时只启动一次，无残留小窗。见[设备验收](<../../DEVICE_ACCEPTANCE.md>)。
+
 ## 0.10.0 / code146 · 拖动普通窗和直接还原全屏
 
 - [WindowControls](<../../app/src/main/java/dev/local/sunwindowdemo/features/floatingwindow/legacy/WindowControls.java>) 在普通窗上沿外增加独立短条。按下后移动超过触摸阈值时开始拖动，按显示帧合并位移。顶条和底条分别计入触区、迷你窗遮挡和手势保护。多指、遮挡和布局切换会取消未完成的拖动。

@@ -24,6 +24,9 @@ public class AndroidWindowAdmissionTest {
     public static final class Atm { public boolean mSupportsMultiWindow=true,mSupportsFreeformWindowManagement=true; }
     public record Root(Task task) {
         public Task focused(){return task;}
+        public void forAllTasks(java.util.function.Consumer<Object> visitor){
+            assertTrue(Thread.holdsLock(LOCK));visitor.accept(task);
+        }
         public Task anyTaskForId(int id,int mode){return id==task.mTaskId&&mode==0?task:null;}
     }
     public static final class Display { public int mDisplayId;public Rect getBounds(){return new Rect(0,0,1200,2600);} }
@@ -52,6 +55,7 @@ public class AndroidWindowAdmissionTest {
     public static final class Task {
         public final Animator mSurfaceAnimator=new Animator();
         public final TransitionController mTransitionController=new TransitionController();
+        public long mLastTimeMoved=123;
         public int mTaskId=42,mUserId;public ComponentName realActivity=new ComponentName("example.app","example.app.Main");
         public Point mLastSurfaceSize=new Point(1200,2133);
         final ThreadLocal<Object> candidate;final Area area=new Area();final Display display=new Display();
@@ -254,6 +258,44 @@ public class AndroidWindowAdmissionTest {
             task.topPage=task.rootPage=new Page(task,GOOGLE);
             org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(35));
             assertTrue(logs.toString(),logs.stream().anyMatch(line->line.contains("托管页面已改变")));
+        }finally{handler.removeCallbacksAndMessages(null);}
+    }
+
+    @Test public void panelDispatchesMainOnlyOnceAndWaitsForTimBeforeEnteringFreeform()throws Exception{
+        FrameworkAccess a=access();
+        set(a,"lookup",Root.class.getMethod("anyTaskForId",int.class,int.class));
+        set(a,"focused",Root.class.getMethod("focused"));set(a,"nativeOverrideValidation",true);
+        var logs=new ArrayList<String>();WindowEngine engine=new WindowEngine(a,logs::add);
+        Field candidate=WindowEngine.class.getDeclaredField("resizeCandidate");candidate.setAccessible(true);
+        @SuppressWarnings("unchecked") Task task=new Task((ThreadLocal<Object>)candidate.get(engine));
+        task.visible=false;task.realActivity=new ComponentName("com.tencent.tim","com.tencent.mobileqq.activity.SplashActivity");
+        var app=RuntimeEnvironment.getApplication();
+        var packages=org.robolectric.Shadows.shadowOf(app.getPackageManager());
+        packages.addActivityIfNotPresent(task.realActivity).exported=true;
+        var filter=new android.content.IntentFilter(Intent.ACTION_MAIN);
+        filter.addCategory(Intent.CATEGORY_LAUNCHER);
+        packages.addIntentFilterForActivity(task.realActivity,filter);
+        var starts=new ArrayList<Intent>();
+        var context=new android.content.ContextWrapper(app){
+            @Override public void startActivity(Intent target,android.os.Bundle options){starts.add(target);}
+        };
+        Handler handler=new Handler(Looper.getMainLooper());
+        set(engine,"context",context);set(engine,"handler",handler);
+        set(engine,"lock",LOCK);set(engine,"root",new Root(task));set(engine,"atm",new Atm());
+        set(engine,"uiLease",new Binder());set(engine,"attached",true);engine.preflightReady();
+        var request=new Intent().putExtra("op","OPEN").putExtra("protocol",Wire.PROTOCOL)
+            .putExtra("package","com.tencent.tim").putExtra("taskId",-1).putExtra("token",Wire.token());
+        try{
+            a.call(engine,"command",new Class<?>[]{Intent.class},request);
+            var looper=org.robolectric.Shadows.shadowOf(Looper.getMainLooper());
+            looper.idleFor(java.time.Duration.ofMillis(100));
+            assertEquals(logs.toString(),1,starts.size());
+            assertEquals(task.realActivity,starts.get(0).getComponent());
+            assertTrue(logs.toString(),logs.contains("ENTRY_WAIT task=42"));
+            assertTrue(logs.toString(),logs.contains("FULLSCREEN_LAYOUT_SKIP task=42 panel=true"));
+            looper.idleFor(java.time.Duration.ofSeconds(2));
+            assertTrue(logs.toString(),logs.stream().anyMatch(line->line.contains("TIM 全屏布局尚未就绪")));
+            assertEquals(1,starts.size());assertFalse(engine.hasWindows());assertEquals(1,task.mode);
         }finally{handler.removeCallbacksAndMessages(null);}
     }
 

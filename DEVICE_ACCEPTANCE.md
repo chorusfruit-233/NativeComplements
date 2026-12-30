@@ -1,5 +1,19 @@
 # 小窗设备验收要点
 
+## 0.10.0（147）斜滑面板打开 TIM
+
+先把已有 TIM 小窗还原全屏，覆盖安装同类型的 147 调试签名包，LSPosed 中只启用一版并重启。无需勾选 TIM。
+
+1. 重启后先在其他应用里斜滑打开面板，选择 TIM。检查启动后能保持小窗、文字比例正常、上下无裁切，能点开聊天并使用键盘。
+2. 将 TIM 还原全屏，回桌面让它进入后台，再从面板打开。左右横放手机各试一次，检查聊天页仍按竖屏布局显示，底层应用不跟随旋转。
+3. 分别从扇区、通知、当前全屏 TIM 长侧滑打开，再点桌面 TIM 图标还原全屏。验证已有小窗继续复用，无重复启动。
+
+有异常时，在 Termux root shell 复现后运行以下命令。面板从后台启动时应有 `FULLSCREEN_LAYOUT_READY`、`panel=true`，默认分辨率的一加 6T 竖屏页应为 `canvas=1080x2340`。若页面始终没准备好会停止转换。
+
+```sh
+logcat -b main -b system -b events -d -v time -s SunWindowDemo5:I am_proc_died:I am_kill:I am_crash:I | grep -E 'OPEN_PHASE.*com\.tencent\.tim|FULLSCREEN_LAYOUT_|ENTRY_WAIT|ENTRY_READY|PRESENTED task=|BLOCKED|am_.*com\.tencent\.tim' | tail -n 25
+```
+
 ## 0.10.0（146）顶部移动和重新打开应用
 
 先将旧小窗还原全屏。覆盖安装同类型的 146 调试签名包，LSPosed 只启用一版，重启手机。以下步骤待真机验证。

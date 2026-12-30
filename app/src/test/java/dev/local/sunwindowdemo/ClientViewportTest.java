@@ -393,6 +393,67 @@ public class ClientViewportTest {
         assertEquals(NATIVE,engine.activityViewport(Activity.token).viewport());
     }
 
+    private static Intent panel(int taskId){
+        return new Intent().putExtra("op","START").putExtra("package",TIM).putExtra("taskId",taskId)
+            .putExtra("launched",true).putExtra("launchDispatched",true).putExtra("fadeEntry",true);
+    }
+
+    @Test public void panelReusesBackgroundPageDimensionsAndWindowBars()throws Exception{
+        var s=convert();Task task=(Task)s.task;
+        s.taskId=task.mTaskId;s.fullscreenLayout=null;
+        synchronized(lock){
+            engine.captureFullscreenLayout(s,panel(s.taskId));
+            access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
+        }
+        assertEquals(2340,s.placement.height());assertEquals(1080,s.placement.width());
+        assertFalse(s.landscape);
+        assertTrue(s.fullscreenLayout.description().contains("insets=window"));
+        var owner=engine.activityViewport(Activity.token);
+        assertEquals(KEEP_FULLSCREEN,owner.viewport());
+        Configuration raw=config(5,SCREEN),client=policy.configuration(raw,owner);
+        assertEquals(1,mode(client));assertEquals(5,mode(raw));
+        assertFalse(shouldNotify(task.page,client));
+        assertEquals(client,policy.processConfiguration(raw,owner));
+        assertEquals(APP,access.call(access.field(client,"windowConfiguration"),"getAppBounds"));
+    }
+
+    @Test public void panelColdStartBeforeFirstWindowUsesRealDisplaySizeAndBars()throws Exception{
+        var s=convert();Task task=(Task)s.task;
+        s.taskId=task.mTaskId;s.fullscreenLayout=null;
+        task.window=null;task.page=new Configuration();task.display.raw=task.bars;
+        // The cold case uses the SDK InsetsState directly, not the fake Display adapter.
+        set(access,"legacyInsets",access.method(task.bars.getClass(),"calculateInsets",Rect.class,int.class,boolean.class));
+        synchronized(lock){
+            engine.captureFullscreenLayout(s,panel(s.taskId));
+            access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
+        }
+        assertEquals(2340,s.placement.height());assertEquals(1080,s.placement.width());
+        assertTrue(s.fullscreenLayout.description().contains("insets=display"));
+        var owner=engine.activityViewport(Activity.token);
+        Configuration projected=policy.configuration(config(5,SCREEN),owner);
+        assertEquals(1,mode(projected));assertEquals(450,projected.densityDpi);
+        assertFalse(shouldNotify(task.display.config,projected));
+        Object outgoing=s.fullscreenLayout.insets(access,insets());
+        assertEquals(new Rect(0,0,1080,79),frame(outgoing,7));
+        assertEquals(new Rect(0,2272,1080,2340),frame(outgoing,8));
+        assertNull(frame(outgoing,9));
+    }
+
+    @Test public void panelRequiresDispatchedPackageLaunchAndMatchingTask()throws Exception{
+        var s=convert();Task task=(Task)s.task;
+        s.taskId=task.mTaskId;s.fullscreenLayout=null;
+        for(Intent unrelated:List.of(panel(s.taskId+1),panel(s.taskId).putExtra("package","another.app"),
+                panel(s.taskId).putExtra("launchDispatched",false),panel(s.taskId).putExtra("shortcutLaunch",true))){
+            engine.captureFullscreenLayout(s,unrelated);
+            assertNull(s.fullscreenLayout);
+        }
+        engine.captureFullscreenLayout(s,panel(s.taskId));
+        assertNotNull(s.fullscreenLayout);
+        Activity.top=new Activity("another.app",task);
+        engine.captureFullscreenLayout(s,panel(s.taskId));
+        assertNull(s.fullscreenLayout);
+    }
+
     private static Intent notification(){
         return new Intent().putExtra("notificationLaunch",true).putExtra("launchDispatched",true);
     }
@@ -437,6 +498,14 @@ public class ClientViewportTest {
     }
 
     @Test public void landscapeTimNotificationKeepsNaturalPortraitAndLiveKeyboardOnBothSides()throws Exception{
+        checkLandscapeLaunch(notification());
+    }
+
+    @Test public void landscapeTimPanelKeepsNaturalPortraitAndLiveKeyboardOnBothSides()throws Exception{
+        checkLandscapeLaunch(panel(7));
+    }
+
+    private void checkLandscapeLaunch(Intent launch)throws Exception{
         for(int rotation:new int[]{1,3}){
             var s=convert();
             Task task=(Task)s.task;
@@ -450,7 +519,7 @@ public class ClientViewportTest {
             task.page=new Configuration();
             s.fullscreenLayout=null;s.landscape=true;
             synchronized(lock){
-                engine.captureFullscreenLayout(s,notification());
+                s.taskId=task.mTaskId;engine.captureFullscreenLayout(s,launch);
                 assertNotNull(s.fullscreenLayout);
                 assertFalse(s.landscape);
                 access.call(engine,"prepareGeometry",new Class<?>[]{WindowEngine.Session.class},s);
